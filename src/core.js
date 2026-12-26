@@ -54,7 +54,7 @@ function mkAlly(cfg, slot){
   const main=Object.assign({},defaultMain(cfg.charId),cfg.main||{});
   const u={
     uid:'a'+slot, side:'ally', slot, cfg, ch, lc,
-    name:ch.name, element:ch.element, lvl:80,
+    name:ch.name, element:ch.element, img:ch.img, lvl:80,
     maxHp:0,hp:0,maxEnergy:ch.stats.energy,energy:0,
     critRate:0.05,critDmg:0.5,spd:0,
     dmgBonus:{}, dmgAll:0, resPen:0, defShred:0, defIgnore:0,
