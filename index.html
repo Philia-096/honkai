@@ -43,22 +43,22 @@
         letter-spacing:.08em;color:#e3e9ff;z-index:6;text-shadow:0 1px 2px #000}
   .wave::before{content:"";width:10px;height:10px;background:var(--gold);opacity:.85;
                 clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
-  .turnbar{position:absolute;left:10px;top:40px;display:flex;flex-direction:column;align-items:flex-start;
-           gap:4px;z-index:5;margin:0;padding:0;list-style:none}
+  .turnbar{position:absolute;left:10px;top:40px;display:flex;flex-direction:column;
+           align-items:flex-start;gap:4px;z-index:5;margin:0;padding:0;list-style:none}
   .tb-item{display:flex;align-items:center;gap:6px;height:clamp(28px,6.4vh,36px);
            transition:transform .42s cubic-bezier(.2,.8,.2,1);will-change:transform}
-  .tb-item .tb-ava{width:clamp(26px,5.6vh,34px);height:clamp(26px,5.6vh,34px);border-radius:50%;
+  .tb-item .tb-ava{width:clamp(26px,5.6vh,34px);height:clamp(26px,5.6vh,34px);border-radius:4px;
                    border:1.5px solid rgba(243,212,138,.55);object-fit:cover;background:#141a30;display:block}
   .tb-item .tb-ava.enemy{display:flex;align-items:center;justify-content:center;font-size:11px;
                          color:#ffc2c2;border-color:rgba(255,120,120,.55);
-                         background:radial-gradient(circle at 40% 30%,#4a1626,#180810)}
+                         background:radial-gradient(circle at 40% 30%,#4a1626,#180810);border-radius:4px}
   .tb-item .tb-ava.cd{display:flex;align-items:center;justify-content:center;font-size:13px;
-                      border-color:rgba(243,212,138,.7);background:radial-gradient(circle at 40% 30%,#3a2c10,#140d04)}
+                      border-color:rgba(243,212,138,.7);background:radial-gradient(circle at 40% 30%,#3a2c10,#140d04);border-radius:4px}
   .tb-item .tb-spd{font-size:clamp(11px,2.3vh,14px);font-variant-numeric:tabular-nums;color:#dbe4ff;
                    min-width:22px;text-shadow:0 1px 2px #000}
   .tb-item.is-enemy .tb-spd{color:#ffb8b8}
   .tb-item.current{height:clamp(40px,8.4vh,50px)}
-  .tb-item.current .tb-ava{width:clamp(38px,8vh,48px);height:clamp(38px,8vh,48px);
+  .tb-item.current .tb-ava{width:clamp(38px,8vh,48px);height:clamp(38px,8vh,48px);border-radius:5px;
                            border-color:#f3d48a;box-shadow:0 0 14px rgba(243,212,138,.7)}
   .tb-item.current .tb-spd{font-size:clamp(14px,3vh,18px);font-weight:700;color:#ffe9b0}
   .tb-item.current::before{content:"";width:3px;height:clamp(30px,7vh,40px);border-radius:2px;

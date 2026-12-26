@@ -286,7 +286,12 @@ function renderHeader(){
 }
 
 function renderTurnbar(){
-  const list=S.units.filter(u=>u.alive).sort((a,b)=>a.av-b.av).slice(0,7);
+  const curUid=S.current&&S.current.uid;
+  const list=S.units.filter(u=>u.alive).sort(function(a,b){
+    if(a.uid===curUid) return -1;
+    if(b.uid===curUid) return 1;
+    return a.av-b.av;
+  }).slice(0,8);
   $('turnbar').innerHTML=list.map(function(u){
     const cur=S.current&&u.uid===S.current.uid;
     let ava;
