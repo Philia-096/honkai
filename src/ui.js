@@ -342,29 +342,97 @@ function renderParty(){
     const cur=S.current&&S.current.uid===c.uid;
     const hpPct=Math.max(0,Math.min(100,c.hp/c.maxHp*100));
     const enPct=c.maxEnergy?Math.round(c.energy/c.maxEnergy*100):0;
-    const buffs=(c.buffs||[]).slice(0,5).map(function(b){
-      return '<span title="'+(b.desc||b.name)+'">'+(b.name||'')+((b.turns!=null&&b.turns<50)?' '+b.turns:'')+'</span>';
-    }).join('');
-    const marks='';
     return '<div class="unit'+(cur?' current':'')+(c.alive?'':' dead')+(aPend&&c.alive?' targetable':'')+'" data-uid="'+c.uid+'">'+
       '<div class="orb" style="--p:'+enPct+'%"><span>'+Math.floor(c.energy)+'/'+c.maxEnergy+'</span></div>'+
       '<div class="idx">'+(c.slot+1)+'</div>'+
       '<img class="avatar" src="'+c.img+'" alt="'+c.name+'">'+
-      '<div class="uname">'+c.name+'<a class="uel" style="--c:'+(EL_COLOR[c.element]||'#ccc')+'">'+(ELEM[c.element]||'')+'</a></div>'+
       '<div class="hp'+(c.shield>0?' has-shield':'')+'"><i style="width:'+hpPct+'%"></i>'+(c.shield>0?'<u style="width:'+Math.min(100,c.shield/c.maxHp*100)+'%"></u>':'')+'</div>'+
-      '<div class="hpnum">'+Math.ceil(c.hp)+'<em>'+(c.shield>0?' +'+Math.round(c.shield):'')+'</em></div>'+
-      marks+buffs+
     '</div>';
   }).join('');
   $('party').querySelectorAll('.unit').forEach(function(el){
     el.onclick=function(){
-      if(!choiceUi||choiceUi.side!=='ally') return;
-      const u=S.current; if(!u||u.side!=='ally') return;
-      const t=S.allies.find(function(a){ return a.uid===el.dataset.uid&&a.alive; });
-      if(!t) return;
-      submitChoice(u,choiceUi.type,null,t.uid);
+      if(choiceUi&&choiceUi.side==='ally'){
+        const u=S.current; if(!u||u.side!=='ally') return;
+        const t=S.allies.find(function(a){ return a.uid===el.dataset.uid&&a.alive; });
+        if(!t) return;
+        submitChoice(u,choiceUi.type,null,t.uid);
+        return;
+      }
+      const c=S.allies.find(function(a){ return a.uid===el.dataset.uid; });
+      if(c) openDetail(c);
     };
   });
+}
+
+let detailUid=null;
+const MARKS_NAME={combust:'完全燃烧',shuo:'朔望',tian:'魄月',yuese:'月蚀',nextDmg:'下次伤害提升',
+  combatE2:'额外回合',freeSkill:'免费战技',skillNoCost:'战技免耗点',nextEskillUp:'下次强化战技',
+  recordSp:'记录战技点',spGainCount:'战技点增益',colorFlame:'色焰',maskTurns:'假面'};
+function pct(v){ return Math.round((v||0)*100)+'%'; }
+function detailBuffHtml(c){
+  var bs=(c.buffs||[]);
+  if(!bs.length) return '<div class="dt-empty">当前没有增益 / 减益</div>';
+  return bs.map(function(b){
+    var stacks=b.stacks?(' ×'+b.stacks):'';
+    var turns=(b.turns!=null&&b.turns<50)?(' · '+b.turns+'回合'):'';
+    return '<div class="dt-buff"><b>'+b.name+stacks+'</b><span>'+turns+'</span>'+
+      (b.desc?'<small>'+b.desc+'</small>':'')+'</div>';
+  }).join('');
+}
+function detailMarksHtml(c){
+  var ks=Object.keys(c.marks||{}).filter(function(k){ return c.marks[k]&&MARKS_NAME[k]; });
+  if(!ks.length) return '';
+  return '<div class="dt-line"><span>角色状态</span><b>'+ks.map(function(k){
+    var v=c.marks[k]; return MARKS_NAME[k]+(typeof v==='number'&&v!==1?' '+v:'');
+  }).join('、')+'</b></div>';
+}
+function renderDetailBody(c){
+  if(!c) return '';
+  var ch=c.ch||{}, lc=c.lc||{}, cfg=c.cfg||{};
+  var sets=[];
+  if(cfg.relicA) sets.push((D.RELICS[cfg.relicA]||{}).name||cfg.relicA);
+  if(cfg.relicB&&cfg.relicB!==cfg.relicA) sets.push((D.RELICS[cfg.relicB]||{}).name||cfg.relicB);
+  var elName=ELEM[c.element]||c.element||'';
+  var h='<div class="dt-head">'+
+    '<img src="'+c.img+'" alt="">'+
+    '<div><div class="dt-name">'+c.name+'<span class="dt-elem" style="--c:'+(EL_COLOR[c.element]||'#ccc')+'">'+elName+'</span></div>'+
+    '<div class="dt-sub">'+(ch.path||'')+' · '+(ch.rarity?'★'.repeat(ch.rarity):'')+' · '+(cfg.eidolon||0)+'星魂</div>'+
+    '<div class="dt-sub">光锥：'+(lc.name||cfg.lc||'—')+'</div>'+
+    '<div class="dt-sub">遗器：'+(sets.length?sets.join(' / '):'—')+'</div></div></div>';
+  h+='<div class="dt-sec"><div class="dt-label">面板</div>'+
+    '<div class="dt-grid">'+
+      '<span>生命</span><b>'+Math.ceil(c.hp)+' / '+c.maxHp+'</b>'+
+      '<span>能量</span><b>'+Math.floor(c.energy)+' / '+c.maxEnergy+'</b>'+
+      '<span>攻击</span><b>'+c.atk+'</b>'+
+      '<span>防御</span><b>'+c.def+'</b>'+
+      '<span>速度</span><b>'+c.spd+'</b>'+
+      '<span>暴击</span><b>'+pct(c.critRate)+' / '+pct(c.critDmg)+'</b>'+
+      '<span>击破</span><b>'+pct(c.breakEffect)+'</b>'+
+      '<span>充能</span><b>'+pct(c.energyRegen)+'</b>'+
+      '<span>治疗</span><b>'+pct(c.healBonus)+'</b>'+
+      '<span>护盾</span><b>'+(c.shield>0?Math.round(c.shield):'—')+'</b>'+
+      '<span>增伤</span><b>'+pct(c.dmgAll)+'</b>'+
+      '<span>抗性穿透</span><b>'+pct(c.resPen)+'</b>'+
+      '<span>防御降低</span><b>'+pct(c.defShred)+'</b>'+
+    '</div></div>';
+  h+=detailMarksHtml(c);
+  h+='<div class="dt-sec"><div class="dt-label">增益 / 减益</div>'+detailBuffHtml(c)+'</div>';
+  return h;
+}
+function openDetail(c){
+  detailUid=c.uid;
+  $('detailBody').innerHTML=renderDetailBody(c);
+  $('detail').classList.add('show');
+}
+function refreshDetail(){
+  if(!detailUid||!S) return;
+  const c=S.allies.find(function(a){ return a.uid===detailUid; });
+  if(!c){ closeDetail(); return; }
+  $('detailBody').innerHTML=renderDetailBody(c);
+}
+function closeDetail(){
+  detailUid=null;
+  $('detail').classList.remove('show');
 }
 
 function canUseSkillNow(u){
@@ -410,7 +478,7 @@ function bindHintCancel(){ const b=$('hintCancel'); if(b) b.onclick=function(e){
 
 function renderAll(){
   if(!S) return;
-  renderHeader(); renderTurnbar(); renderEnemies(); renderParty(); renderSkills();
+  renderHeader(); renderTurnbar(); renderEnemies(); renderParty(); renderSkills(); refreshDetail();
 }
 
 /* ===== 回合流程 ===== */
@@ -619,8 +687,11 @@ document.addEventListener('keydown',function(e){
   if(k==='q') requestAction('basic');
   else if(k==='e') requestAction('skill');
   else if(k==='r') requestAction('ult');
-  else if(k==='escape'){ if(choiceUi){ choiceUi=null; renderAll(); } }
+  else if(k==='escape'){ if(choiceUi){ choiceUi=null; renderAll(); } else closeDetail(); }
 });
+
+$('detailClose').onclick=closeDetail;
+$('detail').onclick=function(e){ if(e.target===$('detail')) closeDetail(); };
 
 /* 启动 */
 renderSetup();
