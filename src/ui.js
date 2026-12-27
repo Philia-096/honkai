@@ -4,7 +4,7 @@ const G=window.GAME, D=G.DATA, E=G.engine, B=G.battle;
 const $=id=>document.getElementById(id);
 const stage=$('stage'), fx=$('fx');
 
-const EL_COLOR={fire:'#ff7a4d',ice:'#7fd3ff',lightning:'#c38bff',wind:'#6fe3a8',quantum:'#a48bff',imaginary:'#ffe08a',physical:'#e0e0e0'};
+const EL_COLOR={fire:'#d9d9d9',ice:'#f2f2f2',lightning:'#bdbdbd',wind:'#e6e6e6',quantum:'#cfcfcf',imaginary:'#ffffff',physical:'#a8a8a8'};
 const ELEM=E.ELEM_NAME;
 const STORE='sr_team_v2';
 
