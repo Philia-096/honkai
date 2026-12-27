@@ -70,12 +70,29 @@ function shieldAlly(src,tgt,amt,turns){
   tgt.shield=Math.max(tgt.shield,v); tgt.shieldTurns=Math.max(tgt.shieldTurns||0,turns||3);
   S.log.push({t:'shield',src:src?src.name:'',tgt:tgt.name,amt:v});
 }
+// 数据里部分角色技能倍率为空（wiki 只抓到了描述文本），这里按描述里的「Lv1/Lv10」数值线性插值兜底
+const MULT_FALLBACK={
+  'luocha.basic.单体伤害':[50,100,6], 'luocha.skill.回复生命值':[40,60], 'luocha.ult.全体伤害':[120,200], 'luocha.talent.回复生命值':[12,18],
+  'natasha.basic.单体伤害':[50,100,6], 'natasha.skill.立即回复量':[7,10.5], 'natasha.skill.持续回复量':[4.8,7.2], 'natasha.ult.全体回复量':[9.2,13.8],
+  'march7.basic.单体伤害':[50,100,6], 'march7.skill.护盾盾量':[38,57], 'march7.ult.全体伤害':[90,150], 'march7.ult.附加伤害':[30,60], 'march7.talent.反击伤害':[50,100],
+  'tingyun.basic.单体伤害':[50,100,6], 'tingyun.skill.攻击力提高上限':[15,25], 'tingyun.skill.附加伤害':[20,40], 'tingyun.talent.附加伤害':[30,60],
+  'bronya.basic.单体伤害':[50,100,6], 'bronya.ult.暴击伤害提升':[12,16],
+  'sparkle.basic.单体伤害':[50,100,6],
+  'jingliu.basic.单体伤害':[25,50,6]
+};
 function lvMult(u,skillType,key){
   const sk=u.ch.skills[skillType]; if(!sk)return 0;
-  const arr=sk.mults&&sk.mults[key]; if(!arr)return 0;
+  const arr=sk.mults&&sk.mults[key];
   const lv=Math.min(15,Math.max(1,u.lv[skillType]||1));
-  const v=arr[Math.min(arr.length-1,lv-1)];
-  return (v==null?0:v)/100;
+  let v=arr?arr[Math.min(arr.length-1,lv-1)]:null;
+  if(v==null){
+    const fb=MULT_FALLBACK[u.ch.id+'.'+skillType+'.'+key];
+    if(!fb) return 0;
+    const maxLv=fb[2]||10;
+    const t=Math.min(1,Math.max(0,(lv-1)/(maxLv-1)));
+    return (fb[0]+(fb[1]-fb[0])*t)/100;
+  }
+  return v/100;
 }
 
 /* 行动序列 */
@@ -960,7 +977,7 @@ B.onUnitTurnStart=function(u){
 B.enemyAct=function(u){
   const S=G.engine.getS();
   const targets=S.allies.filter(a=>a.alive);
-  if(!targets.length)return null;
+  if(!targets.length){ B.checkEnd(); return null; }
   // 嘲讽
   let taunt=targets.filter(a=>a.buffs.find(b=>b.id==='march_taunt'));
   const pool=taunt.length?taunt:targets;
@@ -1013,6 +1030,7 @@ B.enemyAct=function(u){
   if(u.ai==='boss'&&Math.random()<0.3){ // 上负面
     addE(tgt,{id:'boss_debuff',name:'侵蚀',turns:2,mods:{dmgTaken:.10},debuff:true});
   }
+  B.checkEnd();
   return dmg;
 };
 
