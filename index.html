@@ -135,6 +135,11 @@
         background:linear-gradient(180deg,rgba(24,24,24,.55),rgba(10,10,10,.88));
         border:1px solid rgba(255,255,255,0.16);transition:border-color .2s,transform .2s,box-shadow .2s}
   .unit.current{border-color:rgba(255,255,255,0.55);transform:translateY(-6px)}
+  .unit.ult-ready{border-color:var(--ec,#fff);
+    box-shadow:0 0 0 1px var(--ec,#fff),0 0 10px 2px var(--ec,#fff),inset 0 0 8px rgba(255,255,255,.25);
+    animation:ultPulse 1.4s ease-in-out infinite}
+  @keyframes ultPulse{0%,100%{box-shadow:0 0 0 1px var(--ec,#fff),0 0 7px 1px var(--ec,#fff),inset 0 0 6px rgba(255,255,255,.2)}
+                      50%{box-shadow:0 0 0 1px var(--ec,#fff),0 0 15px 4px var(--ec,#fff),inset 0 0 10px rgba(255,255,255,.35)}}
   .unit.dead{opacity:.32;filter:grayscale(1)}
   .unit.targetable{cursor:pointer;border-color:rgba(255,255,255,.6)}
   .unit .avatar{display:block;width:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;
@@ -365,6 +370,10 @@
   .ed-main{display:flex;flex-direction:column;gap:3px;font-size:11px;color:rgba(235,235,235,.65)}
   .ed-main select{padding:7px 8px;border-radius:2px;border:1px solid rgba(255,255,255,0.3);
                   background:#141414;color:#e8e8e8;font-size:12px}
+  .ed-subs{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+  .subrow{display:flex;gap:6px;align-items:center}
+  .subrow select{flex:1;min-width:0;padding:6px 8px;border-radius:2px;border:1px solid rgba(255,255,255,0.28);
+                 background:#141414;color:#e8e8e8;font-size:12px}
 
   .rotate-hint{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:45;
                padding:8px 18px;border-radius:2px;background:rgba(10,10,10,.9);border:1px solid var(--line);
@@ -493,9 +502,9 @@
   </div>
 </div>
 
-<script src="src/data.js?v=c2e700b"></script>
-<script src="src/core.js?v=c2e700b"></script>
-<script src="src/battle.js?v=c2e700b"></script>
-<script src="src/ui.js?v=c2e700b"></script>
+<script src="src/data.js?v=544e7fd"></script>
+<script src="src/core.js?v=544e7fd"></script>
+<script src="src/battle.js?v=544e7fd"></script>
+<script src="src/ui.js?v=544e7fd"></script>
 </body>
 </html>

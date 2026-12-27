@@ -138,6 +138,12 @@ function renderEditor(){
   });
   h+='</div>';
 
+  h+='<div class="ed-sec"><div class="ed-label">光锥叠影</div><div class="ed-row">';
+  for(let i=1;i<=5;i++) h+=chip('sup',i,'叠影 '+i,i===(cfg.lcSup||1));
+  const lcsSel=D.LCS.find(l=>l.name===cfg.lc);
+  if(lcsSel) h+='<div class="ed-eidnote">'+lcsSel.effect+'</div>';
+  h+='</div>';
+
   h+='<div class="ed-sec"><div class="ed-label">星魂</div><div class="ed-row">';
   for(let i=0;i<=6;i++) h+=chip('eid',i,String(i),i===cfg.eidolon);
   h+='</div>';
@@ -171,6 +177,25 @@ function renderEditor(){
   });
   h+='</div></div>';
 
+  h+='<div class="ed-sec"><div class="ed-label">副词条</div>';
+  Object.keys(MAIN_SLOT).forEach(slot=>{
+    const subs=cfg.relicSubs&&cfg.relicSubs[slot]||[];
+    h+='<div class="ed-sublabel">'+MAIN_SLOT[slot]+'</div><div class="ed-subs">';
+    for(let i=0;i<subs.length;i++){
+      const x=subs[i];
+      h+='<div class="subrow">';
+      h+='<select data-sub="'+slot+'" data-i="'+i+'" data-f="k">';
+      E.SUB_POOL.forEach(k=>{ h+='<option value="'+k+'"'+(x.k===k?' selected':'')+'>'+E.SUB_LABEL[k]+'</option>'; });
+      h+='</select>';
+      h+='<select data-sub="'+slot+'" data-i="'+i+'" data-f="lv">';
+      for(let l=1;l<=6;l++){ const v=E.subValue(x.k,l); h+='<option value="'+l+'"'+(x.lv===l?' selected':'')+'>'+l+'阶 '+E.SUB_LABEL[x.k]+' +'+(E.subPct(x.k)?v.toFixed(1)+'%':v)+'</option>'; }
+      h+='</select>';
+      h+='</div>';
+    }
+    h+='</div>';
+  });
+  h+='</div>';
+
   $('editorBody').innerHTML=h;
 }
 
@@ -185,6 +210,7 @@ $('editor').addEventListener('click',function(e){
   else if(act==='relicA'){ cfg.relicA=val; }
   else if(act==='relicB'){ cfg.relicB=val; }
   else if(act==='eid'){ cfg.eidolon=+val; }
+  else if(act==='sup'){ cfg.lcSup=+val; }
   else if(act==='lv'){
     const k=val, d=+b.dataset.d, max=(k==='basic'?10:15);
     cfg.skillLv[k]=Math.max(1,Math.min(max,(cfg.skillLv[k]||1)+d));
@@ -193,9 +219,16 @@ $('editor').addEventListener('click',function(e){
 });
 $('editor').addEventListener('change',function(e){
   const s=e.target;
+  const cfg=team[editSlot]; if(!cfg) return;
   if(s&&s.dataset&&s.dataset.main){
-    const cfg=team[editSlot]; if(!cfg) return;
     cfg.main[s.dataset.main]=s.value;
+    renderEditor(); return;
+  }
+  if(s&&s.dataset&&s.dataset.sub){
+    const slot=s.dataset.sub, i=+s.dataset.i, f=s.dataset.f;
+    if(!cfg.relicSubs) cfg.relicSubs=E.defaultSubs(cfg.main);
+    const row=cfg.relicSubs[slot][i]; if(!row) return;
+    if(f==='k'){ row.k=s.value; } else if(f==='lv'){ row.lv=+s.value; }
     renderEditor();
   }
 });
@@ -333,9 +366,14 @@ function renderEnemies(){
   $('enemies').querySelectorAll('.enemy').forEach(function(el){
     el.onclick=function(){
       if(!choiceUi||choiceUi.side!=='enemy') return;
-      const u=S.current; if(!u||u.side!=='ally') return;
       const tgt=S.enemies.find(function(e){ return e.uid===el.dataset.uid&&e.alive; });
       if(!tgt) return;
+      if(choiceUi.insert){
+        const actor=S.allies.find(function(a){ return a.uid===choiceUi.insertActor; });
+        if(actor) doInsertUlt(actor,tgt.uid);
+        return;
+      }
+      const u=S.current; if(!u||u.side!=='ally') return;
       submitChoice(u,choiceUi.type,tgt.uid,u.uid);
     };
   });
@@ -347,7 +385,8 @@ function renderParty(){
     const cur=S.current&&S.current.uid===c.uid;
     const hpPct=Math.max(0,Math.min(100,c.hp/c.maxHp*100));
     const enPct=c.maxEnergy?Math.round(c.energy/c.maxEnergy*100):0;
-    return '<div class="unit'+(cur?' current':'')+(c.alive?'':' dead')+(aPend&&c.alive?' targetable':'')+'" data-uid="'+c.uid+'">'+
+    const ultReady=canUseUltNow(c);
+    return '<div class="unit'+(cur?' current':'')+(c.alive?'':' dead')+(aPend&&c.alive?' targetable':'')+(ultReady?' ult-ready':'')+'" data-uid="'+c.uid+'" style="--ec:'+(EL_COLOR[c.element]||'#ffffff')+'">'+
       '<div class="orb" style="--p:'+enPct+'%"><span>'+Math.floor(c.energy)+'/'+c.maxEnergy+'</span></div>'+
       '<div class="idx">'+(c.slot+1)+'</div>'+
       '<img class="avatar" src="'+c.img+'" alt="'+c.name+'">'+
@@ -356,6 +395,13 @@ function renderParty(){
   }).join('');
   $('party').querySelectorAll('.unit').forEach(function(el){
     el.onclick=function(){
+      const c=S.allies.find(function(a){ return a.uid===el.dataset.uid; });
+      if(!c) return;
+      if(choiceUi&&choiceUi.insert){
+        if(c.uid===choiceUi.insertActor){ choiceUi=null; renderAll(); return; }
+        tryInsertUlt(c);
+        return;
+      }
       if(choiceUi&&choiceUi.side==='ally'){
         const u=S.current; if(!u||u.side!=='ally') return;
         const t=S.allies.find(function(a){ return a.uid===el.dataset.uid&&a.alive; });
@@ -363,8 +409,12 @@ function renderParty(){
         submitChoice(u,choiceUi.type,null,t.uid);
         return;
       }
-      const c=S.allies.find(function(a){ return a.uid===el.dataset.uid; });
-      if(c) openDetail(c);
+      // 终结技满了点头像：插入终结技（不消耗回合）
+      if(c.alive&&canUseUltNow(c)&&S.phase==='battle'&&!auto){
+        tryInsertUlt(c);
+        return;
+      }
+      openDetail(c);
     };
   });
 }
@@ -462,7 +512,8 @@ function renderSkills(){
   const ultM=meta.find(m=>m.type==='ult');
   const basicOk=myTurn&&u.side==='ally';
   const skillOk=myTurn&&canUseSkillNow(u);
-  const ultOk=myTurn&&canUseUltNow(u);
+  const inserting=!!(choiceUi&&choiceUi.insert);
+  const ultOk=myTurn&&canUseUltNow(u)&&!inserting;
   $('btnBasic').disabled=!basicOk;
   $('btnSkill').disabled=!skillOk;
   $('btnUlt').disabled=!ultOk;
@@ -474,7 +525,8 @@ function renderSkills(){
   $('actorName').textContent=actorName;
   // hint
   const hint=$('hint');
-  if(choiceUi&&choiceUi.side==='enemy'){ hint.innerHTML='选择攻击目标 <button type="button" id="hintCancel">取消</button>'; hint.classList.add('show'); bindHintCancel(); }
+  if(choiceUi&&choiceUi.insert&&choiceUi.side==='enemy'){ hint.innerHTML='插入终结技：选择目标 <button type="button" id="hintCancel">取消</button>'; hint.classList.add('show'); bindHintCancel(); }
+  else if(choiceUi&&choiceUi.side==='enemy'){ hint.innerHTML='选择攻击目标 <button type="button" id="hintCancel">取消</button>'; hint.classList.add('show'); bindHintCancel(); }
   else if(choiceUi&&choiceUi.side==='ally'){ hint.innerHTML='选择我方目标 <button type="button" id="hintCancel">取消</button>'; hint.classList.add('show'); bindHintCancel(); }
   else { hint.textContent=''; hint.classList.remove('show'); }
 }
@@ -490,7 +542,40 @@ function renderAll(){
 function waitChoice(u){
   return new Promise(function(res){ choiceResolver=res; choiceUi=null; choiceActor=u; renderAll(); });
 }
+function tryInsertUlt(c){
+  if(!c||!c.alive||!canUseUltNow(c)||!S||S.phase!=='battle') return;
+  const side=(TARGET[c.ch.id]||{}).ult;
+  if(side==='enemy'){
+    const list=B.enemyTargets();
+    if(!list.length) return;
+    if(list.length===1){ doInsertUlt(c,list[0].uid); return; }
+    choiceUi={type:'ult',side:'enemy',insert:true,insertActor:c.uid};
+    renderAll();
+    return;
+  }
+  let allyUid=c.uid;
+  if(side==='ally'){
+    const list=B.allyTargets();
+    if(list.length) allyUid=list.reduce(function(b,a){ return (a.atk>b.atk?a:b); }).uid;
+  }
+  doInsertUlt(c,null,allyUid);
+}
+function doInsertUlt(c,targetUid,allyUid){
+  if(!c||!S) return;
+  const r=B.act(c,'ult',targetUid,allyUid||c.uid,{insert:true});
+  choiceUi=null;
+  if(r&&r.ok){
+    if(handleEnd()) return;
+    renderAll();
+    toast(c.name+' 插入终结技');
+  } else {
+    renderAll();
+    toast(r&&r.reason||'无法释放终结技');
+  }
+}
+
 function requestAction(type){
+  if(choiceUi&&choiceUi.insert) choiceUi=null;
   const u=S.current;
   if(!u||u.side!=='ally'||!u.alive||!choiceResolver||S.phase!=='battle') return;
   if(type==='skill'&&!canUseSkillNow(u)){ toast('战技点不足'); return; }
@@ -524,6 +609,7 @@ function handleEnd(){
 
 async function battleLoop(myGen){
   while(gen===myGen && S.phase==='battle'){
+    if(handleEnd()) return;
     const u=B.nextTurn();
     if(!u) break;
     renderAll();
@@ -539,6 +625,7 @@ async function battleLoop(myGen){
       continue;
     }
     const st=B.onUnitTurnStart(u);
+    if(handleEnd()) return;
     if(st&&st.skip){
       renderAll();
       await wait(320);
@@ -564,6 +651,8 @@ async function battleLoop(myGen){
       await wait(300);
       const a=B.autoAction(u);
       if(a){ const r=B.act(u,a.type,a.target,a.ally); if(!r||!r.ok){ const e=B.enemyTargets()[0]; B.act(u,'basic',e?e.uid:null,u.uid); } }
+      else { B.checkEnd(); }
+      if(handleEnd()) return;
       renderAll(); await wait(340);
     } else {
       let guard=0;
@@ -588,6 +677,8 @@ async function battleLoop(myGen){
       if(auto){
         const a=B.autoAction(u);
         if(a){ const r=B.act(u,a.type,a.target,a.ally); if(!r||!r.ok){ const e=B.enemyTargets()[0]; B.act(u,'basic',e?e.uid:null,u.uid); } }
+        else { B.checkEnd(); }
+        if(handleEnd()) return;
         renderAll(); await wait(340);
       } else {
         let g2=0;

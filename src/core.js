@@ -16,6 +16,44 @@ const RELIC={ // +15 五星主词条
 const ELEM_NAME={fire:'火',ice:'冰',lightning:'雷',wind:'风',physical:'物理',quantum:'量子',imaginary:'虚数'};
 function keyOfStat(k){return k;}
 
+/* 遗器副词条池（+15 五星档位 1~6 阶） */
+const SUB_POOL=['hp','atk','def','hpPct','atkPct','defPct','spd','cr','cd','be','effRes','effHit'];
+const SUB_LABEL={hp:'生命',atk:'攻击',def:'防御',hpPct:'生命%',atkPct:'攻击%',defPct:'防御%',spd:'速度',cr:'暴击率',cd:'暴击伤害',be:'击破特攻',effRes:'效果抵抗',effHit:'效果命中'};
+const SUB_VAL={
+  hp:[33,38,42,46,50,55], atk:[17,19,21,23,25,28], def:[17,19,21,23,25,28],
+  hpPct:[3.45,3.88,4.32,4.75,5.18,5.61], atkPct:[3.45,3.88,4.32,4.75,5.18,5.61], defPct:[3.45,3.88,4.32,4.75,5.18,5.61],
+  spd:[2.3,2.6,2.9,3.2,3.5,3.8], cr:[2.3,2.6,2.9,3.2,3.5,3.8], cd:[4.6,5.2,5.8,6.4,7.0,7.7],
+  be:[4.6,5.2,5.8,6.4,7.0,7.7], effRes:[3.45,3.88,4.32,4.75,5.18,5.61], effHit:[3.45,3.88,4.32,4.75,5.18,5.61]
+};
+function subValue(k,lv){ const a=SUB_VAL[k]||SUB_VAL.hp; return a[Math.max(0,Math.min(a.length-1,(lv|0)-1))]; }
+E.SUB_POOL=SUB_POOL; E.SUB_LABEL=SUB_LABEL; E.SUB_VAL=SUB_VAL; E.subValue=subValue;
+function subPct(k){ return k!=='hp'&&k!=='atk'&&k!=='def'&&k!=='spd'; }
+E.subPct=subPct;
+
+function defaultSubs(main){
+  const out={};
+  ['body','feet','sphere','rope'].forEach(slot=>{
+    const list=SUB_POOL.filter(k=>k!==main[slot]).slice(0,4).map(k=>({k,lv:2}));
+    out[slot]=list;
+  });
+  return out;
+}
+E.defaultSubs=defaultSubs;
+
+function normalizeCfg(cfg){
+  if(!cfg) return cfg;
+  if(!cfg.main) cfg.main=defaultMain(cfg.charId);
+  if(!cfg.relicSubs) cfg.relicSubs=defaultSubs(cfg.main);
+  ['body','feet','sphere','rope'].forEach(slot=>{
+    if(!Array.isArray(cfg.relicSubs[slot])||cfg.relicSubs[slot].length<4){
+      cfg.relicSubs[slot]=defaultSubs(cfg.main)[slot];
+    }
+  });
+  if(!cfg.lcSup) cfg.lcSup=1;
+  return cfg;
+}
+E.normalizeCfg=normalizeCfg;
+
 /* 默认遗器主词条（按角色定位） */
 function defaultMain(cid){
   switch(cid){
@@ -49,6 +87,7 @@ function lcByName(name){ return D.LCS.find(x=>x.name===name)||null; }
 
 /* 创建我方单位（把配装算成最终面板） */
 function mkAlly(cfg, slot){
+  cfg=normalizeCfg(cfg);
   const ch=D.CHARS[cfg.charId];
   const lc=lcByName(cfg.lc);
   const main=Object.assign({},defaultMain(cfg.charId),cfg.main||{});
@@ -58,19 +97,36 @@ function mkAlly(cfg, slot){
     maxHp:0,hp:0,maxEnergy:ch.stats.energy,energy:0,
     critRate:0.05,critDmg:0.5,spd:0,
     dmgBonus:{}, dmgAll:0, resPen:0, defShred:0, defIgnore:0,
-    breakEffect:0, energyRegen:1.0, healBonus:0, shieldBonus:0, effRes:0,
+    breakEffect:0, energyRegen:1.0, healBonus:0, shieldBonus:0, effRes:0, effHit:0,
     buffs:[], av:0, alive:true, shield:0, shieldTurns:0,
     extra:0,// 额外回合队列计数
     marks:{}, // 角色专属标记
     ultUsedTurn:-1
   };
-  // 基础
-  const baseHp=ch.stats.hp+(lc?lc.hp:0)+RELIC.flat.hp;
-  const baseAtk=ch.stats.atk+(lc?lc.atk:0)+RELIC.flat.atk;
-  const baseDef=ch.stats.def+(lc?lc.def:0)+RELIC.flat.def;
-  const baseSpd=ch.stats.spd;
-  // 词条百分比
+  // 副词条汇总
+  let subFlatHp=0,subFlatAtk=0,subFlatDef=0;
   let hpPct=0,atkPct=0,defPct=0,spdFlat=0,cr=0,cd=0,be=0,err=0,heal=0,elem=0;
+  let effResSub=0,effHitSub=0;
+  ['body','feet','sphere','rope'].forEach(slot=>{
+    const list=cfg.relicSubs[slot]||[];
+    list.forEach(x=>{
+      if(!x||!SUB_VAL[x.k]) return;
+      const v=subValue(x.k,x.lv);
+      const f=subPct(x.k)?v/100:v;
+      switch(x.k){
+        case 'hp':subFlatHp+=v;break; case 'atk':subFlatAtk+=v;break; case 'def':subFlatDef+=v;break;
+        case 'hpPct':hpPct+=f;break; case 'atkPct':atkPct+=f;break; case 'defPct':defPct+=f;break;
+        case 'spd':spdFlat+=v;break; case 'cr':cr+=f;break; case 'cd':cd+=f;break;
+        case 'be':be+=f;break; case 'effRes':effResSub+=f;break; case 'effHit':effHitSub+=f;break;
+      }
+    });
+  });
+  u.effRes+=effResSub; u.effHit=(u.effHit||0)+effHitSub;
+  // 基础
+  const baseHp=ch.stats.hp+(lc?lc.hp:0)+RELIC.flat.hp+subFlatHp;
+  const baseAtk=ch.stats.atk+(lc?lc.atk:0)+RELIC.flat.atk+subFlatAtk;
+  const baseDef=ch.stats.def+(lc?lc.def:0)+RELIC.flat.def+subFlatDef;
+  const baseSpd=ch.stats.spd;
   const addMain=(m)=>{
     if(m==='hpPct')hpPct+=.432;else if(m==='atkPct')atkPct+=.432;else if(m==='defPct')defPct+=.54;
     else if(m==='spd')spdFlat+=25;else if(m==='cr')cr+=.324;else if(m==='cd')cd+=.648;
@@ -101,7 +157,7 @@ function mkAlly(cfg, slot){
         case 'messenger': u.spdPctBase=(u.spdPctBase||0)+.06;break;
       }
     }
-    if(cnt>=4){ u.set4=u.set4||{}; u.set4[id]=true; }
+    if(cnt>=4){ u.set4=u.set4||{}; u.set4[id]=true; if(id==='musketeer') u.spdPctBase=(u.spdPctBase||0)+.06; }
   }
   Object.keys(sets).forEach(setFx);
   // 行迹（10个节点全点）
@@ -120,11 +176,18 @@ function mkAlly(cfg, slot){
       case 'imaginaryDmg': u.dmgBonus.imaginary=(u.dmgBonus.imaginary||0)+v;break;
     }
   });
+  // 位面球元素增伤并入对应属性增伤
+  if(elem) u.dmgBonus[ch.element]=(u.dmgBonus[ch.element]||0)+elem;
+  // 行迹/天赋的常驻命途属性：流萤效果抵抗等由 minor 统一处理
   // 星魂等级加成
   const eid=Math.min(6,Math.max(0,cfg.eidolon|0));
-  const lv={basic:Math.min(10,(cfg.skillLv.basic|0)+(eid>=3?1:0)),skill:Math.min(15,(cfg.skillLv.skill|0)+((eid>=3||eid>=5)?2:0)),ult:Math.min(15,(cfg.skillLv.ult|0)+((eid>=3||eid>=5)?2:0)),talent:Math.min(15,(cfg.skillLv.talent|0)+(eid>=5?2:0))};
-  // 上面 ult 等级加成：E3→战技，E5→终结技/天赋；修正按星魂实际
-  lv.ult=Math.min(15,(cfg.skillLv.ult|0)+(eid>=3?0:0)+(eid>=5?2:0)+(eid>=3&&ch.id==='liuying'?2:0));
+  // 星魂等级：E3 普攻+1 战技+2；E5 终结技+2 天赋+2
+  const lv={
+    basic:Math.min(10,(cfg.skillLv.basic|0)+(eid>=3?1:0)),
+    skill:Math.min(15,(cfg.skillLv.skill|0)+(eid>=3?2:0)),
+    ult:Math.min(15,(cfg.skillLv.ult|0)+(eid>=5?2:0)),
+    talent:Math.min(15,(cfg.skillLv.talent|0)+(eid>=5?2:0))
+  };
   u.lv=lv; u.eid=eid;
   u.lcFx={};
   // 光锥基础属性（叠影1=第1档）
@@ -140,31 +203,55 @@ function mkAlly(cfg, slot){
   return u;
 }
 
+/* 从光锥描述里解析 5 档叠影数值 */
+const _lcTierCache={};
+function lcTiers(lc){
+  if(_lcTierCache[lc.name]) return _lcTierCache[lc.name];
+  const out=[];
+  const re=/(\d+(?:\.\d+)?)(%?)((?:\/\d+(?:\.\d+)?%?)+)/g;
+  let m;
+  while((m=re.exec(lc.effect||''))){
+    const nums=(m[1]+m[3]).split('/').map(parseFloat);
+    out.push({v:nums, pct:m[2]==='%'});
+  }
+  _lcTierCache[lc.name]=out;
+  return out;
+}
+E.lcTiers=lcTiers;
+function lcTier(lc, idx, sup){
+  const g=lcTiers(lc)[idx];
+  if(!g) return null;
+  const raw=g.v[Math.min(g.v.length-1,Math.max(0,(sup|0)-1))];
+  return g.pct? raw/100 : raw;
+}
+E.lcTier=lcTier;
+
 function applyLcStatic(u,lc){
   if(!lc)return;
   const f=u.lcFx;
-  const v=1; // 叠影1
+  const sup=u.cfg.lcSup||1;
+  const T=(i,fallback)=>{ const v=lcTier(lc,i,sup); return v==null?fallback:v; };
   switch(lc.name){
-    case '一场术后对话': f.err=.08;f.ultHeal=.12;break;
-    case '但战斗还未结束': f.err=.10;f.spAfterUlt=true;f.nextDmg=.30;break;
-    case '制胜的瞬间': f.defPct=.24;f.effHit=.24;f.taunt=true;break;
-    case '同一种心情': f.heal=.10;f.skillTeamEnergy=2.0;break;
-    case '宇宙市场趋势': f.defPct=.16;f.burnOnHit=.40;break;
-    case '我们是地火': f.startDmgRed=.08;f.startHealLost=.30;break;
-    case '无可取代的东西': f.atkPct=.24;f.killHeal=.08;f.killDmg=.24;break;
-    case '时节不居': f.hpPct=.18;f.heal=.12;f.recordHeal=.36;break;
-    case '暖夜不会漫长': f.hpPct=.16;f.afterAtkTeamHealPct=.02;break;
-    case '朗道的选择': f.taunt=true;f.dmgTakenRed=.16;break;
-    case '此身为剑': f.cd=.20;f.moonEclipse=true;break;
-    case '比阳光更明亮的': f.cr=.18;f.dragon=true;break;
-    case '游戏尘寰': f.cd=.32;f.fakeMask=true;break;
-    case '秘密誓心': f.dmgAll=.20;f.secretHeart=true;break;
-    case '舞！舞！舞！': f.ultTeamAdvance=.16;break;
-    case '记一位星神的陨落': f.atkStack=.08;f.breakDmg=.12;break;
-    case '记忆中的模样': f.be=.28;f.atkEnergy=4;break;
-    case '轮契': f.atkEnergy=4;break;
-    case '过往未来': f.nextDmg=.16;break;
-    case '鼹鼠党欢迎你': f.naughty=true;break;
+    case '一场术后对话': f.err=T(0,.08);f.ultHeal=T(1,.12);break;
+    case '但战斗还未结束': f.err=T(0,.10);f.spAfterUlt=true;f.nextDmg=T(1,.30);break;
+    case '制胜的瞬间': f.defPct=T(0,.24);f.effHit=T(1,.24);f.taunt=true;break;
+    case '同一种心情': f.heal=T(0,.10);f.skillTeamEnergy=T(1,2.0);break;
+    case '宇宙市场趋势': f.defPct=T(0,.16);f.burnOnHit=T(1,.40);break;
+    case '我们是地火': f.startDmgRed=T(0,.08);f.startHealLost=T(1,.30);break;
+    case '无可取代的东西': f.atkPct=T(0,.24);f.killHeal=T(1,.08);f.killDmg=T(2,.24);break;
+    case '时节不居': f.hpPct=T(0,.18);f.heal=T(1,.12);f.recordHeal=T(2,.36);break;
+    case '暖夜不会漫长': f.hpPct=T(0,.16);f.afterAtkTeamHealPct=T(1,.02);break;
+    case '朗道的选择': f.taunt=true;f.dmgTakenRed=T(0,.16);break;
+    case '此身为剑': f.cd=T(0,.20);f.perStack=T(1,.14);f.defIgnoreMax=T(2,.12);f.moonEclipse=true;break;
+    case '比阳光更明亮的': f.cr=T(0,.18);f.dragon=true;f.dragonAtk=T(1,.18);f.dragonErr=T(2,.06);break;
+    case '游戏尘寰': f.cd=T(0,.32);f.fakeMask=true;f.teamCr=T(1,.10);f.teamCd=T(2,.28);break;
+    case '秘密誓心': f.dmgAll=T(0,.20);f.secretHeart=true;f.secretHeart2=T(1,.20);break;
+    case '舞！舞！舞！': f.ultTeamAdvance=T(0,.16);break;
+    case '记一位星神的陨落': f.atkStack=T(0,.08);f.breakDmg=T(1,.12);break;
+    case '记忆中的模样': f.be=T(0,.28);f.atkEnergy=T(1,4);break;
+    case '轮契': f.atkEnergy=T(0,4);break;
+    case '过往未来': f.nextDmg=T(0,.16);break;
+    case '鼹鼠党欢迎你': f.naughty=true;f.moleAtk=T(0,.12);break;
   }
 }
 
@@ -269,7 +356,6 @@ function defMultOf(att, tgt, opts){
 function vulnOf(tgt){
   let v=0;
   (tgt.buffs||[]).forEach(b=>{ if(b.mods&&b.mods.dmgTaken) v+=b.mods.dmgTaken; });
-  if(tgt.broken) v+=0.10;
   return v;
 }
 
@@ -414,12 +500,12 @@ function healUnit(src,tgt,amount,opt){
   opt=opt||{};
   let amt=amount*(1+((src&&src.healBonus)||0));
   if(tgt.hp/tgt.maxHp<=0.3&&src&&src.ch&&src.ch.id==='natasha') amt*=1.5;
-  if(src&&src.lc&&src.lc.name==='一场术后对话'&&opt.isUlt) amt*=1.12;
+  if(src&&src.lc&&src.lc.name==='一场术后对话'&&opt.isUlt) amt*=1+(src.lcFx.ultHeal||.12);
   amt=Math.round(amt);
   const real=Math.min(tgt.maxHp-tgt.hp,amt);
   tgt.hp+=real;
   S.log.push({t:'heal',src:src?src.name:'',tgt:tgt.name,amt:real});
-  if(src&&src.lc&&src.lc.name==='时节不居'){ src.markHealRec=(src.markHealRec||0)+amt; }
+  if(src&&src.lc&&src.lc.name==='时节不居'){ src.marks=src.marks||{}; src.marks.healRec=(src.marks.healRec||0)+amt; }
   return real;
 }
 function killUnit(u){

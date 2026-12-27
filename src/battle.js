@@ -44,8 +44,12 @@ B.start=function(teamCfg,waveN){
     if(id==='jingliu'){ u.marks.shuo=1; }
     if(id==='luocha'){ /* 愚者的悲悯 */ u.marks.white=1; }
     if(id==='march7'&&u.eid>=2){ shieldAlly(u,lowestAlly(),u.def*.24+320,3); }
-    if(u.lc&&u.lc.name==='我们是地火'){ addE(u,{id:'lc_earth',name:'地火',turns:5,mods:{dmgTaken:-.08}}); }
-    if(u.lc&&u.lc.name==='游戏尘寰'){ addE(u,{id:'lc_mask',name:'假面',turns:3,mods:{}}); S.allies.forEach(a=>{addE(a,{id:'lc_mask_team',name:'假面·队',turns:3,mods:{cr:.10,cd:.28}});}); }
+    if(u.lc&&u.lc.name==='我们是地火'){
+      addE(u,{id:'lc_earth',name:'地火',turns:5,mods:{dmgTaken:-(u.lcFx.startDmgRed||.08)}});
+      S.allies.forEach(a=>{ if(a.alive&&a.maxHp>a.hp) E.healUnit(u,a,(a.maxHp-a.hp)*(u.lcFx.startHealLost||.30),{silent:true}); });
+    }
+    if(u.lc&&u.lc.name==='朗道的选择'){ addE(u,{id:'lc_landau',name:'朗道',turns:99,noDec:true,mods:{dmgTaken:-(u.lcFx.dmgTakenRed||.16)}}); }
+    if(u.lc&&u.lc.name==='游戏尘寰'){ addE(u,{id:'lc_mask',name:'假面',turns:3,mods:{}}); S.allies.forEach(a=>{ if(a!==u) addE(a,{id:'lc_mask_team',name:'假面·队',turns:3,mods:{cr:u.lcFx.teamCr||.10,cd:u.lcFx.teamCd||.28}}); }); }
   });
   // 云无留迹 4件套 开局+1战技点
   if(S.allies.some(u=>u.set4&&u.set4.passer)) S.sp=Math.min(S.spMax,S.sp+1);
@@ -153,7 +157,21 @@ function dealDamage(att,tgt,opt){
   const el=opt.element||att.element||'physical';
   let base=(att[scale]||0)*mult;
   let dmgUp=1+(att.dmgAll||0)+((att.dmgBonusNow&&att.dmgBonusNow[el])||0);
-  if(opt.tag==='ult'&&att.ch&&att.ch.id==='jingliu'&&att.flags&&att.flags.tian) dmgUp+=0.20;
+  // 光锥：此身为剑【月蚀】每层增伤，施放攻击后解除
+  if(att.lcFx&&att.lcFx.moonEclipse&&(att.marks.eclipse||0)>0&&opt.tag!=='counter'){
+    dmgUp+=(att.lcFx.perStack||0.14)*(att.marks.eclipse||0);
+    if((att.marks.eclipse||0)>=3) opt=Object.assign({},opt,{defIgnore:(opt.defIgnore||0)+(att.lcFx.defIgnoreMax||0.12)});
+    att.marks.eclipse=0;
+  }
+  // 光锥：秘密誓心 敌方生命%≥自身时额外增伤
+  if(att.lc&&att.lc.name==='秘密誓心'&&tgt.maxHp&&att.maxHp){
+    if(tgt.hp/tgt.maxHp>=att.hp/att.maxHp) dmgUp+=att.lcFx.secretHeart2||0.20;
+  }
+  if(att.marks&&att.marks.nextDmg>0&&tgt.side==='enemy'){
+    dmgUp+=att.marks.nextDmg; att.marks.nextDmg=0;
+  }
+  // 遗器：野穗伴行的快枪手 4件 普攻伤害+10%
+  if(att.set4&&att.set4.musketeer&&opt.tag==='basic') dmgUp+=0.10;
   let crit=1,isCrit=false;
   if(opt.canCrit!==false){
     let cr=att.critRate||0;
@@ -163,10 +181,10 @@ function dealDamage(att,tgt,opt){
   }
   let defShred=(att.defShred||0)+(opt.defShred||0);
   let defIgnore=(att.defIgnore||0)+(opt.defIgnore||0);
-  if(att.set4&&att.set4.ironcav&&att.breakEffect>=1.5&&opt.tag==='super') defIgnore+=.15;
-  if(att.set4&&att.set4.genius&&(tgt.weak||[]).includes('quantum')) defIgnore+=.10;
-  if(att.set4&&att.set4.genius) defIgnore+=.10;
-  if(opt.defIgnore) defIgnore+=opt.defIgnore;
+  if(att.flags&&opt.tag!=='super'&&att.flags.defIgnore) defIgnore+=att.flags.defIgnore;
+  if(att.set4&&att.set4.ironcav&&att.breakEffect>=1.5){ defIgnore+=(opt.tag==='super'?.15:.10); }
+  if(att.set4&&att.set4.genius){ defIgnore+=.10; if((tgt.weak||[]).includes('quantum')) defIgnore+=.10; }
+  if(att.set4&&att.set4.prisoner){ const dots=(tgt.buffs||[]).filter(b=>b.dot).length; defIgnore+=Math.min(3,dots)*.06; }
   const dm=E.defMultOf(att,tgt,{defShred,defIgnore});
   const rm=E.resMultOf(tgt,el,(att.resPen||0)+(opt.resPen||0));
   const vuln=1+E.vulnOf(tgt);
@@ -211,6 +229,10 @@ function triggerBreak(att,tgt,el,opt){
   if(att.set4&&att.set4.ironcav&&att.breakEffect>=1.5) defIgnore+=.10;
   let dmgUp=1;
   if(att.ch&&att.ch.id==='liuying'&&opt&&opt.fireflyUp) dmgUp*=1+opt.fireflyUp;
+  if(att.ch&&att.ch.id==='liuying'&&att.marks&&att.marks.combust){
+    dmgUp*=1+(lvMult(att,'ult','击破伤害提高')||0.20);
+    if(att.eid>=4) dmgUp*=1.20;
+  }
   if(att.lc&&att.lc.name==='记一位星神的陨落') dmgUp*=1;
   const dm=E.defMultOf(att,tgt,{defIgnore,defShred:(att.defShred||0)});
   const rm=E.resMultOf(tgt,el,(att.resPen||0));
@@ -255,20 +277,50 @@ function applyBreakStatus(att,tgt,el){
 function postHit(att,tgt,opt){
   // 光锥：记一位星神的陨落 叠层
   if(att.lc&&att.lc.name==='记一位星神的陨落'&&(opt.tag==='basic'||opt.tag==='skill'||opt.tag==='ult'||opt.tag==='eskill'||opt.tag==='counter')){
+    const per=att.lcFx.atkStack||0.08;
     let b=att.buffs.find(x=>x.id==='lc_star');
-    if(!b) b=addE(att,{id:'lc_star',name:'星神',turns:99,mods:{atkPct:.08},stacks:1});
-    else { b.stacks=Math.min(4,(b.stacks||1)+1); b.mods={atkPct:.08*(b.stacks)}; E.recalc(att); }
+    if(!b) addE(att,{id:'lc_star',name:'星神',turns:99,mods:{atkPct:per},stacks:1});
+    else { b.stacks=Math.min(4,(b.stacks||1)+1); b.mods={atkPct:per*b.stacks}; E.recalc(att); }
   }
   // 鼹鼠党
   if(att.lc&&att.lc.name==='鼹鼠党欢迎你'&&(opt.tag==='basic'||opt.tag==='skill'||opt.tag==='ult')){
+    const per=att.lcFx.moleAtk||0.12;
     let b=att.buffs.find(x=>x.id==='lc_mole');
-    if(!b) addE(att,{id:'lc_mole',name:'淘气值',turns:99,mods:{atkPct:.12},stacks:1});
-    else { b.stacks=Math.min(3,(b.stacks||1)+1); b.mods={atkPct:.12*b.stacks}; E.recalc(att); }
+    if(!b) addE(att,{id:'lc_mole',name:'淘气值',turns:99,mods:{atkPct:per},stacks:1});
+    else { b.stacks=Math.min(3,(b.stacks||1)+1); b.mods={atkPct:per*b.stacks}; E.recalc(att); }
+  }
+  // 记忆中的模样/轮契：攻击后额外回能（单回合限1次）
+  if(att.lc&&(att.lc.name==='记忆中的模样'||att.lc.name==='轮契')&&(opt.tag==='basic'||opt.tag==='skill'||opt.tag==='ult'||opt.tag==='eskill'||opt.tag==='ebasic')){
+    if(att.marks.lcEnergyTurn!==S.turnCount){ att.marks.lcEnergyTurn=S.turnCount; E.gainEnergy(att,att.lcFx.atkEnergy||4); }
+  }
+  // 记一位星神的陨落：击破后增伤 2 回合
+  if(att.lc&&att.lc.name==='记一位星神的陨落'&&opt._broke){
+    addE(att,{id:'lc_star_brk',name:'星神·击破',turns:2,mods:{dmgAll:att.lcFx.breakDmg||0.12}});
+  }
+  // 时节不居：任意我方攻击后按记录治疗量追加伤害（每回合1次）
+  if(tgt.side==='enemy'&&S.allies.some(x=>x.alive&&x.lc&&x.lc.name==='时节不居')){
+    const owner=S.allies.find(x=>x.alive&&x.lc&&x.lc.name==='时节不居');
+    if(owner.marks.healRec>0&&owner.marks.lcHealTurn!==S.turnCount){
+      owner.marks.lcHealTurn=S.turnCount;
+      const d=Math.round(owner.marks.healRec*(owner.lcFx.recordHeal||0.36));
+      owner.marks.healRec=0;
+      if(d>0){ tgt.hp-=d; S.totalDamage+=d; S.log.push({t:'dmg',src:'时节不居',tgt:tgt.name,dmg:d,el:'imaginary'});
+        if(G.hooks&&G.hooks.event) G.hooks.event({type:'dmg',target:tgt,dmg:d,crit:false,el:'imaginary'});
+        if(tgt.hp<=0){tgt.hp=0;tgt.alive=false;tgt.buffs=[];S.log.push({t:'die',name:tgt.name,uid:tgt.uid});}
+      }
+    }
+  }
+  // 无可取代的东西：击杀回复 + 增伤
+  if(att.lc&&att.lc.name==='无可取代的东西'&&tgt.hp<=0&&!att.marks.lcKillTurn){
+    att.marks.lcKillTurn=S.turnCount;
+    E.healUnit(att,att,att.atk*(att.lcFx.killHeal||0.08),{});
+    addE(att,{id:'lc_unc',name:'无可取代',turns:1,mods:{dmgAll:att.lcFx.killDmg||0.24}});
   }
   if(att.lc&&att.lc.name==='比阳光更明亮的'&&opt.tag==='basic'){
     let b=att.buffs.find(x=>x.id==='lc_dragon');
-    if(!b) addE(att,{id:'lc_dragon',name:'龙吟',turns:2,mods:{atkPct:.18,err:.06},stacks:1});
-    else { b.stacks=Math.min(2,(b.stacks||1)+1); b.turns=2; b.mods={atkPct:.18*b.stacks,err:.06*b.stacks}; E.recalc(att); }
+    const a=att.lcFx.dragonAtk||0.18, e=att.lcFx.dragonErr||0.06;
+    if(!b) addE(att,{id:'lc_dragon',name:'龙吟',turns:2,mods:{atkPct:a,err:e},stacks:1});
+    else { b.stacks=Math.min(2,(b.stacks||1)+1); b.turns=2; b.mods={atkPct:a*b.stacks,err:e*b.stacks}; E.recalc(att); }
   }
   // 停云 赐福 附加伤害
   if(att.buffs.find(b=>b.id==='tingyun_bless')&&opt.tag!=='dmg'){
@@ -318,7 +370,7 @@ function gainSP(n){
   if(sp&&n>0){ // 恢复战技点 → 彩焰
     let st=(sp.marks.colorFlame||0)+n;
     if(sp.lc&&sp.lc.name==='游戏尘寰'){
-      if(st>=4){ st-=4; sp.marks.maskTurns=4; S.allies.forEach(a=>addE(a,{id:'lc_mask_team',name:'假面·队',turns:4,mods:{cr:.10,cd:.28}})); }
+      if(st>=4){ st-=4; sp.marks.maskTurns=4; S.allies.forEach(a=>{ if(a!==sp) addE(a,{id:'lc_mask_team',name:'假面·队',turns:4,mods:{cr:sp.lcFx.teamCr||.10,cd:sp.lcFx.teamCd||.28}}); }); }
     }
     sp.marks.colorFlame=st;
   }
@@ -333,11 +385,12 @@ function dmgAction(u,tgt,opt){
 B.dmgAction=dmgAction;
 
 /* 行动执行 */
-B.act=function(u,actionType,targetUid,allyUid){
+B.act=function(u,actionType,targetUid,allyUid,opts){
   const S=G.engine.getS();
   if(S.phase!=='battle'||!u||!u.alive) return null;
-  if(S.current&&S.current!==u) return null;
-  S.turnCount=(S.turnCount||0)+1;
+  const insert=!!(opts&&opts.insert);
+  if(!insert){ if(S.current&&S.current!==u) return null; S.turnCount=(S.turnCount||0)+1; }
+  else if(actionType!=='ult') return null;
   const res={ok:true,events:[],logs:[]};
   const logStart=S.log.length;
   const tgt=S.units.find(x=>x.uid===targetUid&&x.alive)||S.enemies.find(e=>e.alive);
@@ -390,21 +443,27 @@ function checkSupport(u,type,tgt){
     const pct=lvMult(u,'talent','行动提前')||0.3;
     advanceAV(u,pct*100,'布洛妮娅·先人一步');
   }
-  // 布洛妮娅 4件套 风套? (eagle) 终结技后拉条25%
+  // 布洛妮娅 4件套 风套 (eagle) 终结技后拉条25%
   if(u.set4&&u.set4.eagle&&type==='ult') advanceAV(u,25,'翔鹰');
   // 信使4 终结技后全队加速
   if(u.set4&&u.set4.messenger&&type==='ult'){ S.allies.forEach(a=>{ if(a.alive) addE(a,{id:'messenger_spd',name:'信使',turns:1,mods:{spdPct:.12}}); }); }
+  // 冰套4：终结技后暴伤+25% 2回合
+  if(u.set4&&u.set4.hunter&&type==='ult') addE(u,{id:'hunter_cd',name:'猎人',turns:2,mods:{cd:.25}});
+  // 雷套4：战技后攻击+20% 1回合
+  if(u.set4&&u.set4.band&&type==='skill') addE(u,{id:'band_atk',name:'乐队',turns:1,mods:{atkPct:.20}});
   // 舞舞舞 终结技后全队拉条
-  if(u.lc&&u.lc.name==='舞！舞！舞！'&&type==='ult'){ S.allies.forEach(a=>{ if(a.alive) advanceAV(a,16,'舞！舞！舞！'); }); }
-  // 过往未来/但战斗还未结束：下个行动的我方目标增伤
+  if(u.lc&&u.lc.name==='舞！舞！舞！'&&type==='ult'){ S.allies.forEach(a=>{ if(a.alive) advanceAV(a,(u.lcFx.ultTeamAdvance||0.16)*100,'舞！舞！舞！'); }); }
+  // 过往未来/但战斗还未结束：装备者之外的下个行动我方目标增伤
   if(type==='skill'&&u.lc&&(u.lc.name==='过往未来'||u.lc.name==='但战斗还未结束')){
-    u.marks.nextDmg=u.lc.name==='过往未来'?0.16:0.30;
+    const val=u.lcFx.nextDmg||0.16;
+    const nxt=S.allies.filter(a=>a.alive&&a!==u).sort((a,b)=>a.av-b.av)[0];
+    if(nxt) addE(nxt,{id:'lc_next',name:'下次行动增伤',turns:1,mods:{dmgAll:val}});
   }
-  // 同一种心情：战技全队回能2
-  if(type==='skill'&&u.lc&&u.lc.name==='同一种心情'){ S.allies.forEach(a=>E.gainEnergy(a,2.0)); }
-  // 暖夜不会漫长：普攻或战技后全队回血2%
+  // 同一种心情：战技全队回能
+  if(type==='skill'&&u.lc&&u.lc.name==='同一种心情'){ S.allies.forEach(a=>E.gainEnergy(a,u.lcFx.skillTeamEnergy||2.0)); }
+  // 暖夜不会漫长：普攻或战技后全队回血
   if((type==='basic'||type==='skill')&&u.lc&&u.lc.name==='暖夜不会漫长'){
-    S.allies.forEach(a=>{ if(a.alive) E.healUnit(u,a,a.maxHp*.02,{}); });
+    S.allies.forEach(a=>{ if(a.alive) E.healUnit(u,a,a.maxHp*(u.lcFx.afterAtkTeamHealPct||0.02),{}); });
   }
   // 花火 岁时记：普攻额外能量（已加上）
   // 停云 驻晴：战技后自身速度+20% 1回合
@@ -488,7 +547,7 @@ function actLiuying(u,type,tgt,ally,res){
       dmgAction(u,tgt,{scale:'atk',mult:(0.2*beAdd+m),tag:'eskill',tough:30,element:'fire',fireflyUp:0.20});
       adj.forEach(e=>{ if(e&&e.alive) dmgAction(u,e,{scale:'atk',mult:(0.1*beAdd+m2),tag:'eskill',tough:15,element:'fire',fireflyUp:0.20}); });
       E.healUnit(u,u,u.maxHp*.25,{});
-      if(u.eid>=1) u.flags.defIgnore=.15;
+      if(u.eid>=1){ u.flags=u.flags||{}; u.flags.defIgnore=.15; }
       if(u.eid<1){ consumeSP(1); }
       // 超击破
       trySuperBreak(u,tgt,adj);
@@ -520,7 +579,7 @@ function trySuperBreak(u,tgt,adj){
   list.forEach(e=>{
     if(!e||!e.alive||e.tough>0)return;
     const toughVal=30;
-    let dmg=Math.round(E.LV80_BREAK_BASE*(toughVal/10)*(1+be)*mult*0.6);
+    let dmg=Math.round(E.LV80_BREAK_BASE*(toughVal/10)*(1+be)*mult);
     let defIgnore=0;
     if(u.set4&&u.set4.ironcav&&be>=2.5) defIgnore+=.15;
     const dm=E.defMultOf(u,e,{defIgnore,defShred:u.defShred||0});
@@ -545,7 +604,6 @@ function actJingliu(u,type,tgt,ally,res){
     enemiesAdjacent(tgt).forEach(e=>{ if(e.alive) dmgAction(u,e,{scale:'maxHp',mult:m2,tag:'ult',tough:10,element:'ice'}); });
     if(u.eid>=1){ addE(u,{id:'jl_e1',name:'月犯天关',turns:1,mods:{cd:.36}}); dmgAction(u,tgt,{scale:'maxHp',mult:.80,tag:'ult',canCrit:true,element:'ice'}); }
     if(u.eid>=2) u.marks.nextEskillUp=.80;
-    if(u.ch.id==='jingliu'&&tian) addE(u,{id:'jl_fs',name:'霜魄',turns:1,mods:{}});
     gainShuo(u,1);
     return;
   }
@@ -565,7 +623,8 @@ function actJingliu(u,type,tgt,ally,res){
       enemiesAdjacent(tgt).forEach(e=>{ if(e.alive) dmgAction(u,e,{scale:'maxHp',mult:m2*bonus,tag:'eskill',tough:10,element:'ice'}); });
       E.gainEnergy(u,30+8);
       // 消耗队友5%生命
-      S.allies.forEach(a=>{ if(a!==u&&a.alive){ const d=a.maxHp*.05; if(a.hp-d>1){a.hp-=d; addYuese(u);} } });
+      S.allies.forEach(a=>{ if(a!==u&&a.alive){ const d=a.maxHp*.05; if(a.hp-d>1){a.hp-=d; addYuese(u);
+        S.allies.forEach(x=>{ if(x.alive&&x.lcFx&&x.lcFx.moonEclipse) x.marks.eclipse=Math.min(3,(x.marks.eclipse||0)+1); }); } } });
       // 消耗1层朔望
       u.marks.shuo=(u.marks.shuo||0)-1;
       if(u.marks.shuo<=0){ exitTian(u); }
@@ -867,7 +926,6 @@ B.turnEnd=function(u){
     u.marks.combustTurns--;
     if(u.marks.combustTurns<=0){ exitCombust(u); }
   }
-  if(u.ch&&u.ch.id==='jingliu'&&u.buffs.find(b=>b.id==='jl_fs')){ }
 };
 function exitCombust(u){
   u.marks.combust=false;
@@ -916,7 +974,7 @@ B.enemyAct=function(u){
   // 减伤：朗道/我们是地火/流萤天赋
   const dr=tgt.buffs.filter(b=>b.mods&&b.mods.dmgTaken<0).reduce((s,b)=>s+b.mods.dmgTaken,0);
   dmg=Math.round(dmg*(1+dr));
-  if(tgt.ch.id==='liuying'){ const reduce=Math.min(0.40,(1-tgt.hp/tgt.maxHp)*0.40); dmg=Math.round(dmg*(1-reduce)); }
+  if(tgt.ch&&tgt.ch.id==='liuying'){ const reduce=Math.min(0.40,(1-tgt.hp/tgt.maxHp)*0.40); dmg=Math.round(dmg*(1-reduce)); }
   // 护盾吸收
   if(tgt.shield>0){ const ab=Math.min(tgt.shield,dmg); tgt.shield-=ab; dmg-=ab; }
   tgt.hp-=dmg;
@@ -924,7 +982,21 @@ B.enemyAct=function(u){
   if(G.hooks&&G.hooks.event) G.hooks.event({type:'dmg',target:tgt,dmg,crit:false,el,enemy:true});
   // 镜流 月色
   const jl=S.allies.find(x=>x.ch.id==='jingliu'&&x.alive);
-  if(jl&&tgt.alive){ addYuese(jl); if(u.ch===undefined&&tgt.buffs){} }
+  if(jl&&tgt.alive){ addYuese(jl); }
+  // 光锥：此身为剑【月蚀】队友受击/消耗生命后叠层
+  S.allies.forEach(a=>{ if(a.alive&&a.lcFx&&a.lcFx.moonEclipse) a.marks.eclipse=Math.min(3,(a.marks.eclipse||0)+1); });
+  // 光锥：无可取代的东西 受击回复+增伤
+  if(tgt.alive&&tgt.lc&&tgt.lc.name==='无可取代的东西'&&!tgt.marks.lcHitTurn){
+    tgt.marks.lcHitTurn=1;
+    E.healUnit(tgt,tgt,tgt.atk*(tgt.lcFx.killHeal||0.08),{});
+    addE(tgt,{id:'lc_unc',name:'无可取代',turns:1,mods:{dmgAll:tgt.lcFx.killDmg||0.24}});
+  }
+  // 光锥：宇宙市场趋势 受击灼烧
+  if(tgt.alive&&tgt.lc&&tgt.lc.name==='宇宙市场趋势'&&Math.random()<0.6&&u.alive&&u.side==='enemy'){
+    if(!u.buffs.find(b=>b.id==='lc_burn')) addE(u,{id:'lc_burn',name:'灼烧',turns:2,dot:true,dotDmg:Math.round(tgt.def*(tgt.lcFx.burnOnHit||0.40)),source:'lc'});
+  }
+  // 制胜的瞬间 受击后防御额外提高
+  if(tgt.alive&&tgt.lc&&tgt.lc.name==='制胜的瞬间'){ addE(tgt,{id:'lc_win',name:'制胜',turns:1,mods:{defPct:tgt.lcFx.defPct||0.24}}); }
   // 三月七 反击
   const m=S.allies.find(x=>x.ch.id==='march7'&&x.alive);
   if(m&&tgt.shield>0){ m.marks.counterUsed=m.marks.counterUsed||0; const maxC=m.eid>=4?3:2; if(m.marks.counterUsed<maxC){ m.marks.counterUsed++; dealDamage(m,u,{scale:'atk',mult:(lvMult(m,'talent','反击伤害')||1.0),tag:'counter',tough:10,element:'ice'}); } }
