@@ -35,14 +35,41 @@ const TARGET={
   natasha:{basic:'enemy',skill:'ally',ult:'self'},
   march7:{basic:'enemy',skill:'ally',ult:'self'}
 };
+const DEF_RELIC_NEW={};
+['aglaea','tbrem','cyrene','castorice'].forEach(id=>DEF_RELIC_NEW[id]='r04');
+['phainon','ellen','saber','blade','mydei'].forEach(id=>DEF_RELIC_NEW[id]='r14');
+['archer','ashveil','cipher'].forEach(id=>DEF_RELIC_NEW[id]='genius');
+['theherta','anaxa','himekonova','rin','dahlia','hysilens'].forEach(id=>DEF_RELIC_NEW[id]='genius');
+['danhengpt'].forEach(id=>DEF_RELIC_NEW[id]='knight');
+['evanescia','sparxie','tbela','aventurine','pearl','aha','yaoguang','sw999'].forEach(id=>DEF_RELIC_NEW[id]='r06');
+['hyacine','pearl'].forEach(id=>DEF_RELIC_NEW[id]='passer');
+['cerydra','tribbie','robin','astra'].forEach(id=>DEF_RELIC_NEW[id]='messenger');
+Object.keys(D.CHARS).forEach(function(id){
+  const ch=D.CHARS[id];
+  const lc=D.LCS.find(l=>l.rarity===5&&l.path===ch.path&&Math.abs((l.version||0)-(ch.version||0))<0.12) ||
+            D.LCS.find(l=>l.rarity===5&&l.path===ch.path);
+  if(lc && !DEF_LC[id]) DEF_LC[id]=lc.name;
+});
+// 修正个别专属光锥版本相邻误差
+const SPEC_LC={aglaea:'将光阴织成黄金',tbrem:'记忆永不落幕',cyrene:'爱如此刻永恒',castorice:'让告别，更美一些',
+phainon:'黎明恰如此燃烧',ellen:'血火啊，燃烧前路',saber:'没有回报的加冕',mydei:'血火啊，燃烧前路',
+archer:'理想燃烧的地狱',ashveil:'一场谎言的终幕',
+theherta:'向着不可追问处',anaxa:'生命当付之一炬',himekonova:'星火悄然闪耀',rin:'当一颗星照亮夜空',
+danhengpt:'愿旅途永远坦然',
+dahlia:'灼尽炼狱的新骸',hysilens:'海洋为何而歌',cipher:'谎言在风中飘扬',
+evanescia:'邂逅于下一个花季',sparxie:'花花世界迷人眼',tbela:'欢愉满溢祝福',pearl:'献给明日的色彩',
+aha:'当第一声「阿哈」响起',yaoguang:'花花世界迷人眼',sw999:'当她决定看见',aventurine:'欢迎来到银河城',
+hyacine:'愿虹光永驻天空',evernight:'致长夜的星光',robin:'你将起身歌唱',
+cerydra:'金血铭刻的时代',tribbie:'如果时间是一朵花',astra:'闪亮如她',gilgamesh:'所见即我',blade:'所见即我'};
+Object.keys(SPEC_LC).forEach(k=>DEF_LC[k]=SPEC_LC[k]);
 
 /* ===== 配队 ===== */
 function defaultCfg(charId){
   return {
     charId,
     lc:DEF_LC[charId]||D.LCS[0].name,
-    relicA:DEF_RELIC[charId]||'musketeer',
-    relicB:DEF_RELIC[charId]||'musketeer',
+    relicA:DEF_RELIC[charId]||DEF_RELIC_NEW[charId]||'musketeer',
+    relicB:DEF_RELIC[charId]||DEF_RELIC_NEW[charId]||'musketeer',
     eidolon:0,
     skillLv:{basic:6,skill:10,ult:10,talent:10},
     main:E.defaultMain(charId)
@@ -330,7 +357,7 @@ function renderTurnbar(){
     let ava;
     if(u.side==='enemy') ava='<div class="tb-ava enemy">'+u.name.charAt(0)+'</div>';
     else if(u.side==='countdown') ava='<div class="tb-ava cd">⏳</div>';
-    else ava='<img class="tb-ava" src="'+u.img+'" alt="">';
+    else ava='<img class="tb-ava" src="'+u.img+'" alt=""'+(u.isMemosprite?' style="opacity:.72;border:1px dashed #ffd479" title="'+u.name+'"':'')+'>';
     return '<li class="tb-item'+(u.side==='enemy'?' is-enemy':'')+(cur?' current':'')+'" data-uid="'+u.uid+'">'+
       ava+'<span class="tb-spd">'+(u.side==='countdown'?'倒计时':(u.side==='enemy'?'敌':'')).trim()+(u.side==='enemy'?'':'')+
       '</span></li>';
@@ -491,13 +518,19 @@ function closeDetail(){
 }
 
 function canUseSkillNow(u){
-  if(!u||u.side!=='ally'||!u.alive) return false;
+  if(!u||u.side!=='ally'||!u.alive||u.isMemosprite) return false;
+  if(u.ch && u.ch.id!=='liuying' && u.ch.id!=='jingliu' && B.canUseSkillNew) return B.canUseSkillNew(u);
   if(u.marks&&u.marks.freeSkill) return true;
   if(u.ch&&u.ch.id==='liuying'&&u.marks&&u.marks.combust&&u.eid>=1) return true;
   return S.sp>=1;
 }
 function canUseUltNow(u){
-  if(!u||u.side!=='ally'||!u.alive) return false;
+  if(!u||u.side!=='ally'||!u.alive||u.isMemosprite) return false;
+  const id=u.ch&&u.ch.id;
+  if(id==='aha') return (u.marks.yuanli||0)>=8;
+  if(id==='cyrene') return (u.marks.zhuiyi||0)>=24 || ((u.marks.zhuiyi||0)>=12&&u.marks.lianyi);
+  if(id==='sw999') return !u.marks.invincible && (u.marks.hideScore||0)>=60;
+  if(id==='blade' && u.marks.noEnergyUlt) return false;
   if(u.energy<u.maxEnergy-1e-6) return false;
   if(u.ch&&u.ch.id==='liuying'&&u.marks&&u.marks.combust) return false;
   return true;

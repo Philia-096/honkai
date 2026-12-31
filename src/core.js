@@ -135,6 +135,7 @@ function mkAlly(cfg, slot){
   };
   addMain(main.body);addMain(main.feet);addMain(main.sphere);addMain(main.rope);
   // 遗器套装 2/4
+  u.lcFx={};
   const setA=cfg.relicA, setB=cfg.relicB;
   const sets={};
   if(setA)sets[setA]=(sets[setA]||0)+2;
@@ -155,17 +156,79 @@ function mkAlly(cfg, slot){
         case 'ironcav': be+=.16;break;
         case 'musketeer': atkPct+=.12;break;
         case 'messenger': u.spdPctBase=(u.spdPctBase||0)+.06;break;
+        default: break;
       }
     }
-    if(cnt>=4){ u.set4=u.set4||{}; u.set4[id]=true; if(id==='musketeer') u.spdPctBase=(u.spdPctBase||0)+.06; }
+    if(cnt>=4){ u.set4=u.set4||{}; u.set4[id]=true; if(id==='musketeer') u.spdPctBase=(u.spdPctBase||0)+.06; if(cnt>=4&&['passer','knight','hunter','prisoner','eagle','thief','band','genius','ironcav','musketeer','messenger'].indexOf(id)<0) relicStatic(id,4); }
   }
+  function relicStatic(id,cnt){
+    const RN=(window.__RELICS_NEW)||{};
+    const r=RN[id]; if(!r) return;
+    const tiers=[[2,'two'],[4,'four']];
+    const applyObj=(o,isCond)=>{
+      if(!o||typeof o!=='object') return;
+      for(const k in o){
+        if(['desc','hook','note','threshold','cond','stacks','duration','stack','buff','removeHook'].indexOf(k)>=0) continue;
+        const raw=o[k]; if(raw==null) continue;
+        const pickVal=(x)=>{
+          if(typeof x==='number') return x/100;
+          if(x&&typeof x==='object'){
+            if('lo' in x) return (cnt>=4?x.hi:x.lo)/100;
+            if('cap' in x){ const b=(k==='cr'||k==='cd'||k==='spdPct')?0:0; return x.cap/100; }
+            return 0;
+          }
+          return 0;
+        };
+        if(k==='dmgBonus'&&typeof raw==='object'){
+          for(const el in raw){ const v=pickVal(raw[el]); u.dmgBonus[el]=(u.dmgBonus[el]||0)+v; if(el==='basic'||el==='skill'||el==='ult'||el==='dot') u.lcFx['dmg'+el.charAt(0).toUpperCase()+el.slice(1)]=(u.lcFx['dmg'+el.charAt(0).toUpperCase()+el.slice(1)]||0)+v; }
+          continue;
+        }
+        const v=pickVal(raw); if(!v) continue;
+        switch(k){
+          case 'hpPct':hpPct+=v;break; case 'atkPct':atkPct+=v;break; case 'defPct':defPct+=v;break;
+          case 'spd':spdFlat+=v;break; case 'spdPct':u.spdPctBase=(u.spdPctBase||0)+v;break;
+          case 'cr':cr+=v;break; case 'cd':cd+=v;break; case 'be':be+=v;break; case 'err':err+=v;break;
+          case 'healBonus':case 'heal':heal+=v;break;
+          case 'effRes':u.effRes+=v;break; case 'effHit':u.effHit=(u.effHit||0)+v;break;
+          case 'shieldBonus':u.shieldBonus+=v;break;
+          case 'dmgAll':u.lcFx.dmgAll=(u.lcFx.dmgAll||0)+v;break;
+          case 'dmgBasic':u.lcFx.dmgBasic=(u.lcFx.dmgBasic||0)+v;break;
+          case 'dmgSkill':u.lcFx.dmgSkill=(u.lcFx.dmgSkill||0)+v;break;
+          case 'dmgUlt':u.lcFx.dmgUlt=(u.lcFx.dmgUlt||0)+v;break;
+          case 'dotDmg':u.lcFx.dotDmg=(u.lcFx.dotDmg||0)+v;break;
+          case 'defIgnore':u.lcFx.defIgnore=(u.lcFx.defIgnore||0)+v;break;
+          case 'resPen':u.lcFx.resPen=(u.lcFx.resPen||0)+v;break;
+          case 'defShred':u.lcFx.defShredStatic=(u.lcFx.defShredStatic||0)+v;break;
+          case 'dmgTaken':u.lcFx.dmgTakenAll=(u.lcFx.dmgTakenAll||0)+v;break;
+        }
+      }
+    };
+    tiers.forEach(([need,key])=>{
+      if(cnt<need) return;
+      if(need===4&&cnt<4) return;
+      const o=r[key]; if(!o) return;
+      if(need===4 && o.hook){
+        const clean={};
+        for(const kk in o){ if(kk==='spdPct'&&o.spdPct<0) clean.spdPct=o.spdPct; }
+        applyObj(clean,false);
+      } else applyObj(o,false);
+      if(o.cond) (Array.isArray(o.cond)?o.cond:[o.cond]).forEach(c=>{ if(c&&c.stat) applyObj(c.stat,true); });
+    });
+  }
+  u.sets=sets; u.relicHooks=[];
+  // 光锥叠影上限微调（部分新光锥叠影影响初始速度%）
+  u.maxEnergy=ch.stats.energy;
   Object.keys(sets).forEach(setFx);
+  // 2件效果对纯2件/4件套都生效（cnt>=2 时传 tier=2）
+  Object.keys(sets).forEach(id=>{ if(sets[id]>=2&&['passer','knight','hunter','prisoner','eagle','thief','band','genius','ironcav','musketeer','messenger'].indexOf(id)<0) relicStatic(id,2); });
   // 行迹（10个节点全点）
   ch.minor.forEach(m=>{
     const v=m.v/100;
     switch(m.k){
       case 'hpPct': hpPct+=v;break; case 'atkPct': atkPct+=v;break; case 'defPct': defPct+=v;break;
       case 'spdFlat': spdFlat+=m.v;break; case 'cdPct': cd+=v;break; case 'be': be+=v;break;
+      case 'cr': cr+=v;break; case 'cd': cd+=v;break; case 'critRate': cr+=v;break; case 'critDmg': cd+=v;break;
+      case 'effHit': u.effHit=(u.effHit||0)+v;break;
       case 'effRes': u.effRes+=v;break;
       case 'fireDmg': u.dmgBonus.fire=(u.dmgBonus.fire||0)+v;break;
       case 'iceDmg': u.dmgBonus.ice=(u.dmgBonus.ice||0)+v;break;
@@ -189,7 +252,7 @@ function mkAlly(cfg, slot){
     talent:Math.min(15,(cfg.skillLv.talent|0)+(eid>=5?2:0))
   };
   u.lv=lv; u.eid=eid;
-  u.lcFx={};
+  u.lcFx=u.lcFx||{};
   // 光锥基础属性（叠影1=第1档）
   applyLcStatic(u,lc);
   u.atkPctBase=atkPct;u.hpPctBase=hpPct;u.defPctBase=defPct;
@@ -253,6 +316,40 @@ function applyLcStatic(u,lc){
     case '过往未来': f.nextDmg=T(0,.16);break;
     case '鼹鼠党欢迎你': f.naughty=true;f.moleAtk=T(0,.12);break;
   }
+  // 新光锥（design/lc_parsed.js，fx 已是5档数组）
+  const LCP=window.__LC_PARSED||window.__LC_NEW||{};
+  const N=LCP[lc.name];
+  if(N){
+    const nf=N.fx||{};
+    for(const k in nf){
+      const arr=nf[k];
+      let v=0;
+      if(Array.isArray(arr)) v=arr[Math.min(arr.length-1,Math.max(0,(sup|0)-1))]||0;
+      else v=T(arr,0);
+      if(!v) continue;
+      switch(k){
+        case 'spdPct': u.lcSpdPctBase=(u.lcSpdPctBase||0)+v; u.spdPctBase=(u.spdPctBase||0)+v; break;
+        case 'spdFlat': u.spdFlatBase=(u.spdFlatBase||0)+v; break;
+        case 'cr': f.cr=(f.cr||0)+v; break;
+        case 'cd': f.cd=(f.cd||0)+v; break;
+        case 'atkPct': f.atkPct=(f.atkPct||0)+v; break;
+        case 'hpPct': f.hpPct=(f.hpPct||0)+v; break;
+        case 'defPct': f.defPct=(f.defPct||0)+v; break;
+        case 'be': f.be=(f.be||0)+v; break;
+        case 'err': f.err=(f.err||0)+v; break;
+        case 'heal': f.heal=(f.heal||0)+v; break;
+        case 'dmgAll': f.dmgAll=(f.dmgAll||0)+v; break;
+        case 'effHit': u.effHit=(u.effHit||0)+v; break;
+        case 'effRes': u.effRes+=v; break;
+        case 'shieldBonus': u.shieldBonus+=v; break;
+        case 'defIgnore': f.defIgnore=(f.defIgnore||0)+v; break;
+        case 'resPen': f.resPen=(f.resPen||0)+v; break;
+        case 'joyPct': u.joyPct=(u.joyPct||0)+v; break;
+        case 'spMaxAdd': u.spMaxAdd=(u.spMaxAdd||0)+v; break;
+        default: f[k]=(f[k]||0)+v; break;
+      }
+    }
+  }
 }
 
 /* 重算面板（含buff） */
@@ -274,6 +371,8 @@ function recalc(u){
     if(f.be)be+=f.be;
     if(f.heal)heal+=f.heal;
     if(f.dmgAll)dmgAll+=f.dmgAll;
+    if(f.resPen)resPen+=f.resPen;
+    if(f.defIgnore)defIgnore+=f.defIgnore;
   }
   (u.buffs||[]).forEach(b=>{
     const m=b.mods||{};
@@ -506,6 +605,7 @@ function healUnit(src,tgt,amount,opt){
   tgt.hp+=real;
   S.log.push({t:'heal',src:src?src.name:'',tgt:tgt.name,amt:real});
   if(src&&src.lc&&src.lc.name==='时节不居'){ src.marks=src.marks||{}; src.marks.healRec=(src.marks.healRec||0)+amt; }
+  if(G.hooks&&G.hooks.heal) G.hooks.heal(src,tgt,real);
   return real;
 }
 function killUnit(u){

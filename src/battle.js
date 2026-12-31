@@ -97,6 +97,7 @@ function lvMult(u,skillType,key){
 
 /* 行动序列 */
 B.nextTurn=function(){
+  if(S.phase==='battle' && S.enemies.every(e=>!e.alive)) B.checkEnd();
   if(S.phase!=='battle') return null;
   const alive=S.units.filter(u=>u.alive);
   if(!alive.length) return null;
@@ -145,7 +146,7 @@ B.endTurn=function(u){
 /* 检查胜负 */
 B.checkEnd=function(){
   if(S.phase!=='battle')return;
-  if(S.allies.every(a=>!a.alive)){ S.phase='lose'; return 'lose'; }
+  if(S.allies.filter(a=>!a.isMemosprite).every(a=>!a.alive)){ S.phase='lose'; return 'lose'; }
   if(S.enemies.every(e=>!e.alive)){
     if(S.wave<S.waves){
       S.wave++;
