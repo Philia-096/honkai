@@ -393,6 +393,8 @@ function gainSP(n){
     sp.marks.colorFlame=st;
   }
 }
+B.gainSP=gainSP;
+B.consumeSP=consumeSP;
 
 function dmgAction(u,tgt,opt){
   const r=dealDamage(u,tgt,opt);

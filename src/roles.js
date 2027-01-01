@@ -31,17 +31,18 @@
     pairCache[sk.name+sk.desc.length]=out;
     return out;
   }
-  function skLv(u,type){ return Math.min(15,Math.max(1,(u.lv&&u.lv[type])||1)); }
+  // ebasic 用普攻等级、eskill 用战技等级，否则取不到 u.lv 会永远按 1 级算
+  function lvType(type){ return type==='ebasic'?'basic':type==='eskill'?'skill':type; }
+  function skLv(u,type){ return Math.min(15,Math.max(1,(u.lv&&u.lv[lvType(type)])||1)); }
+  function skCap(type){ const t=lvType(type); return t==='basic'?6:10; }
   // pairN: 第 n 个档位对（0起），返回比率（若 pct）或数值
   function pairN(u,type,n,forcePct){
     const sk=u.ch.skills[type]||u.ch.skills.skill;
     const ps=descPairs(sk);
     const p=ps[Math.min(n,ps.length-1)];
     if(!p) return 0;
-    const maxLv=(type==='basic'?6:10);
     const lv=skLv(u,type);
-    // 6级满普攻、10级满战技/天赋，15级终结技（此处按 lv/10 平滑插值到15级上限由 maxLv 决定）
-    const cap=type==='basic'?6:10;
+    const cap=skCap(type);
     const t=Math.min(1,Math.max(0,(lv-1)/(cap-1)));
     const val=p.a+(p.b-p.a)*t;
     const pct=(forcePct!=null)?forcePct:p.pct;
@@ -52,7 +53,7 @@
     const sk=u.ch.skills[type]; if(!sk||!sk.mults) return 0;
     const ks=Object.keys(sk.mults); const k=ks[idx]; if(k==null) return 0;
     const arr=sk.mults[k]; if(!arr||arr[0]==null) return 0;
-    const lv=skLv(u,type); const cap=(type==='basic'?6:10);
+    const lv=skLv(u,type); const cap=skCap(type);
     const t=Math.min(1,Math.max(0,(lv-1)/(cap-1)));
     const a=arr[0], b=arr[Math.min(arr.length-1,cap-1)]||arr[arr.length-1];
     return (a+(b-a)*t)/100;
@@ -73,7 +74,7 @@
       const idx=sk.desc.indexOf('伤害');
       let pick=ps[0];
       for(const p of ps){ if(p.at<idx && idx>=0) pick=p; }
-      const cap=type==='basic'?6:10; const t=Math.min(1,Math.max(0,(skLv(u,type)-1)/(cap-1)));
+      const cap=skCap(type); const t=Math.min(1,Math.max(0,(skLv(u,type)-1)/(cap-1)));
       const v=pick.a+(pick.b-pick.a)*t; return pick.pct?v/100:v/100;
     }
     return fallback||1;
@@ -142,11 +143,17 @@
   function hitBounce(att,times,mult,type,el){
     for(let i=0;i<times;i++){ const es=aliveEnemies(); if(!es.length) break; const e=rand(es); deal(att,e,{scale:scaleOf(att,type),mult,tag:type,tough:5,element:el||att.element}); }
   }
+  function hitShare(att,mult,type,opt){
+    // 总倍率由敌方全体均分（大丽花终结技 / 银狼最后一击 / 白厄最后一击）
+    const es=aliveEnemies(); if(!es.length) return;
+    es.forEach(e=>deal(att,e,Object.assign({scale:scaleOf(att,type),mult:mult/es.length,tough:10,tag:type,noCy:true},opt||{})));
+  }
   function hitBlast(u,type,mMain,mAdj,opt){
     const tgt=opt&&opt.target||aliveEnemies()[0]; if(!tgt) return;
-    const sc=scaleOf(u,type);
-    deal(u,tgt,{scale:sc,mult:mMain,tag:type,tough:20},tgt);
-    adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:sc,mult:mAdj!=null?mAdj:mMain*0.5,tag:type,tough:10},e); });
+    const sc=(opt&&opt.scale)||scaleOf(u,type);
+    const ex=Object.assign({},opt,{scale:sc,tag:opt&&opt.tag||type,tough:opt&&opt.tough||20});
+    deal(u,tgt,Object.assign({},ex,{mult:mMain}));
+    adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,Object.assign({},ex,{mult:mAdj!=null?mAdj:mMain*0.5,tough:(opt&&opt.tough||20)/2})); });
   }
 
   /* ---------- 忆灵 / 特殊召唤物 ---------- */
@@ -266,7 +273,8 @@
   B.targetMapNew=TARGETS;
 
   function isSkillFree(u){
-    if(u.marks.freeSkill){ u.marks.freeSkill=false; return true; }
+    // 纯查询：不消费 freeSkill，避免 canUseSkill/skillCost 多次调用时白吃掉免费标记
+    if(u.marks.freeSkill) return true;
     if(u.marks.skillNoCost) return true;
     if(NO_SKILL_COST[u.ch.id]) return true;
     if(u.ch.id==='saber'&&u.marks.ebasicReady) return false;
@@ -275,9 +283,9 @@
   function skillCost(u){
     if(isSkillFree(u)) return 0;
     const c=u.ch.skills.skill&&u.ch.skills.skill.cost;
-    if(c==='-1') return 1;
-    if(c==='0') return 0;
-    const n=parseInt(c,10); return isNaN(n)?1:Math.max(0,n);
+    if(c==null||c==='0') return 0;          // 不消耗战技点的战技（刃/万敌/遐蝶/阿哈等）
+    const n=Math.abs(parseInt(c,10));        // '-1'→1, '-2'→2（Archer）
+    return isNaN(n)?1:Math.max(0,n);
   }
   function canUseSkillNew(u){
     if(!u.alive) return false;
@@ -333,7 +341,8 @@
       if(u.ch.skills.ult&&u.ch.skills.ult.energy) E.gainEnergy(u,u.ch.skills.ult.energy||0);
     } else if(type==='skill'){
       const cost=skillCost(u);
-      if(cost>0){ s.sp=Math.max(0,s.sp-cost); s.spSpentRound=(s.spSpentRound||0)+cost; onSpChange(u,cost); }
+      if(u.marks.freeSkill) u.marks.freeSkill=false;   // 真正施放时才消费免费战技
+      if(cost>0){ B.consumeSP(cost); s.spSpentRound=(s.spSpentRound||0)+cost; onSpChange(u,cost); }
       // 技能自带能量（非默认30）：部分辅助技能量由配置给
       const se=u.ch.skills.skill&&u.ch.skills.skill.energy;
       E.gainEnergy(u,se!=null?se:30);
@@ -346,7 +355,11 @@
       const eb=isEnhancedBasic(u);
       if(eb) basicLogic(u,tgt,true);
       else basicLogic(u,tgt,false);
-      if(!u.marks.noBasicEnergy) E.gainEnergy(u,(u.ch.skills.basic&&u.ch.skills.basic.energy)||20);
+      if(!u.marks.noBasicEnergy) E.gainEnergy(u,id==='yaoguang'?30:((u.ch.skills.basic&&u.ch.skills.basic.energy)||20));
+      // 普攻恢复战技点：按当前实际使用的普攻 cost 判定（'+1'/'1' 回 1 点，'0'/null 不回）
+      const bsk=(eb&&u.ch.skills.ebasic)?u.ch.skills.ebasic:(u.ch.skills.basic||{});
+      const bc=bsk.cost;
+      if(bc==='1'||bc==='+1') sGainSp(1);
       lcHooksFire('onBasic',u,{target:tgt});
       u.marks.basicCount=(u.marks.basicCount||0)+1;
     }
@@ -384,22 +397,35 @@
     const id=u.ch.id, el=u.element, sc=scaleOf(u,'basic');
     if(!tgt||!tgt.alive) tgt=aliveEnemies()[0]; if(!tgt) return;
     if(id==='aglaea'&&eb){
-      const m1=pairN(u,'ebasic',0)||2.8, m2=pairN(u,'ebasic',1)||1.26;
-      deal(u,tgt,{scale:'atk',mult:m1,tag:'ebasic',tough:20,element:el});
-      adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:m2,tag:'ebasic',tough:10,element:el}); });
+      // 阿格莱雅与衣匠各打一次主目标、各打一次相邻目标（共 4 段）
+      const sp=uSprite(u,'yijiang');
+      const m1=mKey(u,'ebasic',0)||2, m2=mKey(u,'ebasic',1)||0.9;
+      const hitMain=(att,mult)=>{ deal(att,tgt,{scale:'atk',mult,tag:'ebasic',tough:20,element:el}); adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(att,e,{scale:'atk',mult:m2,tag:'ebasic',tough:10,element:el}); }); };
+      hitMain(u,m1);
+      if(sp) hitMain(sp,m1);
       return;
     }
     if(id==='phainon'&&u.marks.khaslana){
+      // 卡厄斯兰那额外回合：主 125%/250% + 相邻 37.5%/75%，交替全体一击
       const which=u.marks.khaForm||0;
-      if(which%2===0){ deal(u,tgt,{scale:'atk',mult:3.0,tag:'ebasic',tough:20,element:'physical'}); }
-      else { hitAll(u,2.4,'ebasic',{element:'physical'}); }
-      u.marks.khaForm=(u.marks.khaForm||0)+1;
+      if(which%2===0) hitBlast(u,'ebasic',mKey(u,'ebasic',0)||2.5,mKey(u,'ebasic',1)||0.75,{target:tgt,element:'physical',tag:'ebasic',tough:20});
+      else hitAll(u,2.4,'ebasic',{element:'physical'});
+      u.marks.khaForm=which+1;
       u.marks.khaExtraLeft--;
       return;
     }
+    if(id==='ellen'&&eb){
+      // 消耗所有咬合力：主 200%/400%，相邻 120%/240%；超3点每点追加1次弹射（优先主/相邻）
+      const bite=u.marks.bite||0; u.marks.bite=0;
+      tgt.buffs=tgt.buffs.filter(b=>b.id!=='bite_mark');
+      E.addBuff(tgt,{id:'bite_mark',name:'咬痕',turns:99,mods:{},source:u.uid});
+      hitBlast(u,'ebasic',4,pairN(u,'skill',1)||2.4,{target:tgt,element:el,tag:'ebasic',tough:20});
+      const pref=adjAlive(tgt);
+      for(let i=3;i<bite;i++){ const pool=pref.filter(e=>e.alive); const e=pool.length?rand(pool):rand(aliveEnemies()); if(e) deal(u,e,{scale:'atk',mult:2,tag:'ebasic',tough:5,element:el}); }
+      return;
+    }
     if(id==='sparxie'&&eb){
-      deal(u,tgt,{scale:'atk',mult:1.4,tag:'ebasic',tough:20,element:el});
-      adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:0.7,tag:'ebasic',tough:10,element:el}); });
+      hitBlast(u,'ebasic',mKey(u,'ebasic',0)||1,mKey(u,'ebasic',1)||0.5,{target:tgt,element:el,tag:'ebasic',tough:20});
       if(u.marks.haohuo>0){
         deal(u,tgt,{scale:'atk',mult:pairN(u,'talent',0)||0.2,tag:'joy',tough:0,element:el});
       }
@@ -407,20 +433,77 @@
     }
     if(id==='saber'&&eb){
       u.marks.goldKing=false;
-      hitAll(u,skillMult(u,'ebasic',2.0),'ebasic',{element:el,tough:20});
+      // 敌数 2/1 时额外全体一击 75%/150% 或 110%/220%
+      hitAll(u,1.5,'ebasic',{element:el,tough:20});
+      const n=aliveEnemies().length;
+      if(n===2||n===1) hitAll(u,n===1?2.2:1.5,'ebasic',{element:el,tough:0});
+      return;
+    }
+    if(id==='tbrem'&&eb){
+      // 开拓者与迷迷各对敌方全体打一轮（共 2N 段）
+      const sp=uSprite(u,'mimi');
+      aliveEnemies().forEach(e=>deal(u,e,{scale:'atk',mult:1.2,tag:'ebasic',tough:10,element:el}));
+      if(sp) aliveEnemies().forEach(e=>deal(sp,e,{scale:'atk',mult:1.2,tag:'ebasic',tough:10,element:el}));
+      if(sp) u.marks.mimiCharge=Math.min(100,(u.marks.mimiCharge||0)+10);
+      return;
+    }
+    if(id==='cyrene'&&eb){
+      u.marks.zhuiyi=Math.min(27,(u.marks.zhuiyi||0)+3);
+      deal(u,tgt,{scale:'maxHp',mult:mKey(u,'ebasic',0)||0.3,tag:'ebasic',tough:20,element:el});
+      hitAll(u,mKey(u,'ebasic',1)||0.3,'ebasic',{element:el,scale:'maxHp',tough:10});
+      return;
+    }
+    if(id==='pearl'&&eb){
+      hitAll(u,1.0,'ebasic',{element:el,scale:'def',tough:10});
+      const hm=pairN(u,'ebasic',0)||0.08;
+      aliveAllies().forEach(a=>heal(u,a,hm,160,'def'));
+      const low=aliveAllies().sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0];
+      if(low) heal(u,low,hm,160,'def');
+      return;
+    }
+    if(id==='blade'&&eb){
+      deal(u,tgt,{scale:'maxHp',mult:mKey(u,'ebasic',0)||1,tag:'ebasic',tough:20,element:el});
+      E.addBuff(tgt,{id:'taunt',name:'嘲讽',turns:1,mods:{},source:u.uid});
       return;
     }
     if(id==='sw999'&&eb){
+      // 100 段弹射均分总 120%/240%，每 ~33 段触发一次盲盒（共3次），最后一击 50%/100% 全体均分
       u.marks.invincibleBasic=(u.marks.invincibleBasic||0)+1;
-      deal(u,tgt,{scale:'atk',mult:2.5,tag:'ebasic',tough:20,element:el});
-      hitBounce(u,3,1.0,'ebasic',el);
+      const per=(mKey(u,'ebasic',0)||2.4)/100;
+      const hs=u.marks.hideScore||0, bonus=1+0.15*Math.min(2,Math.floor(hs/60));
+      for(let i=1;i<=100;i++){
+        const es=aliveEnemies(); if(!es.length) break;
+        deal(u,rand(es),{scale:'atk',mult:per*bonus,tag:'ebasic',tough:0.2,element:el});
+        if(i%33===0) blindBox(u);
+      }
+      hitShare(u,mKey(u,'ebasic',1)||1,'ebasic',{element:el});
       if(u.marks.invincibleBasic>=3){ u.marks.invincible=false; u.marks.invincibleBasic=0; }
       return;
     }
-    if(id==='astra'&&eb){ u.marks.ebasicTurns--; }
-    // 通用普攻：攻击+100%
-    const m=skillMult(u,'basic',1.0);
-    deal(u,tgt,{scale:sc,mult:eb?m*1.8:m,tag:eb?'ebasic':'basic',tough:10,element:el});
+    if(id==='astra'&&eb){
+      u.marks.ebasicTurns--;
+      hitAll(u,1.6,'ebasic',{element:el,tough:10});
+      return;
+    }
+    // 通用普攻：扩散型（单体+相邻）与单体型按 mults 分段
+    const type=eb?'ebasic':'basic';
+    const sk=u.ch.skills[type]||u.ch.skills.basic||{};
+    const m1=mKey(u,type,0)||skillMult(u,type,1.0);
+    const m2=mKey(u,type,1);
+    const sc2=scaleOf(u,type);
+    if(m2>0){
+      hitBlast(u,type,m1,m2,{target:tgt,element:el,tag:type,tough:10});
+    } else {
+      deal(u,tgt,{scale:sc2,mult:m1,tag:type,tough:10,element:el});
+    }
+  }
+  function blindBox(u){
+    if(!aliveEnemies().length) return;
+    hitShare(u,0.9,'joy',{element:u.element,tag:'joy'});
+    const r=Math.random();
+    if(r<0.34){ const top=aliveEnemies().sort((a,b)=>b.hp-a.hp)[0]; if(top) pureExtra(u,top,u.atk*0.18,'超超超大剑',u.element); }
+    else if(r<0.67) sGainSp(2);
+    else gainXiaodian(u,3);
   }
 
   function skillLogic(u,tgt,ally,isExtra){
@@ -438,17 +521,17 @@
       }
       case 'phainon': {
         u.marks.fireSeed=(u.marks.fireSeed||0)+2;
-        hitBlast(u,'skill',skillMult(u,'skill',3),pairN(u,'skill',1)||1.2,{target:tgt});
+        hitBlast(u,'skill',mKey(u,'skill',0)||3,mKey(u,'skill',1)||1.2,{target:tgt});
         if(u.marks.fireSeed>=12 && u.energy>=u.maxEnergy) { /* 等终结技 */ }
         break;
       }
       case 'archer': {
         u.marks.skillCount=(u.marks.skillCount||0)+1;
-        const m=pairN(u,'skill',0)||3.6;
-        const up=(pairN(u,'skill',1)||0.6)*(u.marks.skillStacks||0);
+        const m=mKey(u,'skill',0)||3.6;
+        const up=(mKey(u,'skill',1)||0.6)*(u.marks.skillStacks||0);
         addBuffSame(u,{id:'archer_up',name:'回路连接',turns:99,noDec:true,mods:{dmgSkill:up}});
         deal(u,tgt,{scale:'atk',mult:m,tag:'skill',tough:20,element:el});
-        if(u.marks.skillCount>=5 || S().sp<2){ u.marks.skillStacks=0; }
+        if(u.marks.skillCount>=5 || S().sp<1){ u.marks.skillStacks=0; u.marks.loop=false; }
         else u.marks.skillStacks=Math.min(2,(u.marks.skillStacks||0)+1);
         break;
       }
@@ -456,37 +539,43 @@
         u.marks.bite=(u.marks.bite||0)+1;
         tgt.buffs=tgt.buffs.filter(b=>b.id!=='bite_mark');
         E.addBuff(tgt,{id:'bite_mark',name:'咬痕',turns:99,mods:{dmgTaken:0.2},source:u.uid});
-        const m=pairN(u,'skill',0)||4;
-        deal(u,tgt,{scale:'atk',mult:m,tag:'skill',tough:20,element:el});
-        adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:1.2,tag:'skill',tough:10,element:el}); });
+        hitBlast(u,'skill',mKey(u,'skill',0)||4,mKey(u,'skill',1)||2.4,{target:tgt});
         break;
       }
       case 'theherta': {
         if(u.marks.inspire>0 || u.marks.ebasicReady){
           u.marks.inspire=Math.max(0,(u.marks.inspire||0)-1);
           u.marks.ebasicReady=false;
-          const jiedu=tgt.buffs.find(b=>b.id==='jiedu');
-          const st=jiedu?(jiedu.stacks||1):1;
-          const m1=pairN(u,'eskill',0)||0.8, m2=pairN(u,'eskill',1)||0.5;
-          const bonus=st*(pairN(u,'talent',0)||0.08);
-          deal(u,tgt,{scale:'atk',mult:m1*(1+bonus),tag:'skill',tough:20,element:el});
-          aliveEnemies().forEach(e=>{ if(e!==tgt){ const st2=(e.buffs.find(b=>b.id==='jiedu')||{}).stacks||0; deal(u,e,{scale:'atk',mult:m2*(1+st2*0.04),tag:'skill',tough:10,element:el}); } });
+          // 强化战技：三段重复「本次命中过的目标及相邻」，最后全体伤害
+          const m1=mKey(u,'eskill',0)||0.8, mAll=mKey(u,'eskill',1)||0.4;
+          const mMain=mKey(u,'talent',0)||0.08, mOther=mKey(u,'talent',1)||0.04;
+          const hitE=(e,mult)=>{
+            const st=((e.buffs||[]).find(b=>b.id==='jiedu')||{}).stacks||0;
+            deal(u,e,{scale:'atk',mult:mult*(1+st*(e===tgt?mMain:mOther)),tag:'eskill',tough:10,element:el});
+          };
+          for(let k=0;k<3;k++){
+            const touched=k===0?[tgt]:[...new Set(S().enemies.filter(e=>e.alive&&e.marks.hertaTouched))];
+            const set=new Set(touched.filter(e=>e&&e.alive));
+            touched.filter(e=>e&&e.alive).forEach(e=>adjAlive(e).forEach(x=>set.add(x)));
+            set.forEach(e=>{ e.marks.hertaTouched=true; hitE(e,e===tgt?m1:m1*0.5); });
+          }
+          S().enemies.filter(e=>e.alive).forEach(e=>{ e.marks.hertaTouched=false; hitE(e,mAll); });
+          E.addBuff(tgt,{id:'jiedu',name:'解读',turns:99,stack:true,maxStacks:42,mods:{},source:u.uid});
         } else {
-          const m=pairN(u,'skill',0)||0.7;
+          const m=mKey(u,'skill',0)||0.7;
           deal(u,tgt,{scale:'atk',mult:m,tag:'skill',tough:20,element:el});
-          [1,2].forEach(()=>{
-            deal(u,tgt,{scale:'atk',mult:m,tag:'skill',tough:0,element:el});
-            adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:m,tag:'skill',tough:0,element:el}); });
+          [1,2].forEach(k=>{
+            const set=new Set([tgt,...adjAlive(tgt)]);
+            set.forEach(e=>{ e.marks.hertaTouched=true; deal(u,e,{scale:'atk',mult:m,tag:'skill',tough:0,element:el}); });
           });
           E.addBuff(tgt,{id:'jiedu',name:'解读',turns:99,stack:true,maxStacks:42,mods:{},source:u.uid});
-          const j=tgt.buffs.find(b=>b.id==='jiedu'); if(j) j.stacks=Math.min(42,(j.stacks||1)+1);
         }
         break;
       }
       case 'danhengpt': {
         // 同袍：给目标标记 + 全队护盾
         aliveAllies().forEach(a=>{ E.addBuff(a,{id:'tongpao',name:'同袍',turns:3,mods:{},source:u.uid}); });
-        const p=pairN(u,'skill',0)||0.14, f=(pairN(u,'skill',1)||100);
+        const p=mKey(u,'skill',0)||0.14, f=(mKey(u,'skill',1)||100);
         const sh=u.atk*p+f;
         aliveAllies().forEach(a=>{ a.shield=Math.min(sh*3,Math.max(a.shield,0)+Math.round(sh*(1+(u.shieldBonus||0)))); a.shieldTurns=Math.max(a.shieldTurns,3); });
         summonSprite(u,'longling','龙灵',{hp:u.maxHp*0.5,spd:165,atk:u.atk*0.5});
@@ -496,12 +585,11 @@
       case 'dahlia': {
         u.marks.dahliaField=3;
         aliveAllies().forEach(a=>{ a.flags=a.flags||{}; a.flags.breakEff=(a.flags.breakEff||0)+0.5; });
-        deal(u,tgt,{scale:'atk',mult:pairN(u,'skill',0)||1.6,tag:'skill',tough:30,element:el});
-        adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:0.8,tag:'skill',tough:15,element:el}); });
+        hitBlast(u,'skill',mKey(u,'skill',0)||1.6,(mKey(u,'skill',0)||1.6)/2,{target:tgt,tough:30});
         break;
       }
       case 'evanescia': {
-        hitBlast(u,'skill',pairN(u,'skill',0)||3,1.5,{target:tgt});
+        hitBlast(u,'skill',mKey(u,'skill',0)||3,mKey(u,'skill',1)||1.5,{target:tgt});
         gainXiaodian(u,10);
         if(u.marks.haohuo>0) deal(u,tgt,{scale:'atk',mult:0.08,tag:'joy',tough:0,element:el});
         break;
@@ -510,9 +598,9 @@
         const wasBait=S().enemies.some(e=>e.alive&&e.marks.bait);
         tgt.marks.bait=true;
         aliveEnemies().forEach(e=>{ if(e!==tgt) e.marks.bait=false; });
-        aliveEnemies().forEach(e=>addBuffSame(e,{id:'bait_def',name:'饲饵·减防',turns:99,noDec:true,mods:{defShred:pairN(u,'skill',1)||0.2}}));
-        deal(u,tgt,{scale:'atk',mult:pairN(u,'skill',0)||2,tag:'skill',tough:20,element:el});
-        if(wasBait||tgt.marks.bait){ deal(u,tgt,{scale:'atk',mult:0.5,tag:'skill',tough:0,element:el}); sGainSp(1); }
+        aliveEnemies().forEach(e=>addBuffSame(e,{id:'bait_def',name:'饲饵·减防',turns:99,noDec:true,mods:{defShred:mKey(u,'skill',1)||0.2}}));
+        deal(u,tgt,{scale:'atk',mult:mKey(u,'skill',0)||2,tag:'skill',tough:20,element:el});
+        if(wasBait){ deal(u,tgt,{scale:'atk',mult:mKey(u,'skill',2)||1,tag:'skill',tough:0,element:el}); sGainSp(1); }
         break;
       }
       case 'hyacine': {
@@ -524,8 +612,8 @@
       }
       case 'hysilens': {
         aliveEnemies().forEach(e=>{
-          addBuffSame(e,{id:'hys_vuln',name:'海瑟音易伤',turns:3,mods:{dmgTaken:pairN(u,'skill',0)||0.2}});
-          deal(u,e,{scale:'atk',mult:1.4,tag:'skill',tough:10,element:el});
+          addBuffSame(e,{id:'hys_vuln',name:'海瑟音易伤',turns:3,mods:{dmgTaken:mKey(u,'skill',0)||0.2}});
+          deal(u,e,{scale:'atk',mult:mKey(u,'skill',1)||1.4,tag:'skill',tough:10,element:el});
           addDot(u,e,'wind'); addDot(u,e,'fire');
         });
         break;
@@ -548,13 +636,13 @@
       }
       case 'gilgamesh': {
         u.marks.kingAck=true;
-        addBuffSame(u,{id:'king_ack',name:'王来承认',turns:3,mods:{defIgnore:pairN(u,'skill',1)||0.3}});
-        hitBlast(u,'skill',pairN(u,'skill',2)||2.8,pairN(u,'skill',3)||1.4,{target:tgt});
+        addBuffSame(u,{id:'king_ack',name:'王来承认',turns:3,mods:{defIgnore:mKey(u,'skill',0)||0.3}});
+        hitBlast(u,'skill',mKey(u,'skill',1)||2.8,mKey(u,'skill',2)||1.4,{target:tgt});
         u.marks.xq=0; u.marks.xqActive=false;
         break;
       }
       case 'tbrem': {
-        const sp=summonSprite(u,'mimi','迷迷',{hp:u.maxHp*(pairN(u,'talent',0)||0.6)+400,spd:130,atk:u.atk*1.2});
+        const sp=summonSprite(u,'mimi','迷迷',{hp:u.maxHp*(mKey(u,'talent',0)||0.6)+400,spd:130,atk:u.atk*1.2});
         E.healUnit(u,sp,sp.maxHp*0.3,{});
         u.marks.mimiCharge=(u.marks.mimiCharge||0)+10;
         break;
@@ -566,44 +654,52 @@
         break;
       }
       case 'tbela': {
-        hitAll(u,skillMult(u,'skill',0.6),'skill',{element:el});
+        hitAll(u,mKey(u,'skill',0)||0.6,'skill',{element:el});
         gainHaohuo(u,20);
-        if(u.marks.haohuo>0) hitAll(u,0.15,'joy',{element:el,tag:'joy'});
+        if(u.marks.haohuo>0) hitAll(u,mKey(u,'talent',0)||0.3,'joy',{element:el,tag:'joy'});
         gainXiaodian(u,3);
         break;
       }
       case 'anaxa': {
-        const m=pairN(u,'skill',0)||0.7;
+        const m=mKey(u,'skill',0)||0.7;
         const bonus=1+0.2*aliveEnemies().length;
         deal(u,tgt,{scale:'atk',mult:m*bonus,tag:'skill',tough:20,element:el});
-        for(let i=0;i<4;i++){ const es=aliveEnemies(); if(es.length) deal(u,rand(es),{scale:'atk',mult:m*bonus,tag:'skill',tough:0,element:el}); }
+        // 额外4次伤害优先弹射本次战技未击中过的目标
+        const hitSet=new Set([tgt.uid]);
+        for(let i=0;i<4;i++){
+          let pool=aliveEnemies().filter(e=>!hitSet.has(e.uid));
+          if(!pool.length) pool=aliveEnemies();
+          if(!pool.length) break;
+          const e=rand(pool); hitSet.add(e.uid);
+          deal(u,e,{scale:'atk',mult:m*bonus,tag:'skill',tough:0,element:el});
+        }
         break;
       }
       case 'saber': {
         // 炉心共鸣
         if((u.marks.coreRes||0)>=8 || u.marks.coreRes>=10 || ((u.marks.coreRes||0)>0 && u.energy+(u.marks.coreRes||0)*8>=u.maxEnergy)){
           const cores=u.marks.coreRes||0;
-          const bonus=cores*(pairN(u,'skill',2)||0.14);
+          const bonus=cores*(mKey(u,'skill',2)||0.14);
           u.marks.coreRes=0; E.gainEnergy(u,cores*8);
-          deal(u,tgt,{scale:'atk',mult:(pairN(u,'skill',0)||1.5)*(1+bonus),tag:'skill',tough:20,element:el});
+          deal(u,tgt,{scale:'atk',mult:(mKey(u,'skill',0)||1.5)*(1+bonus),tag:'skill',tough:20,element:el});
         } else {
           u.marks.coreRes=(u.marks.coreRes||0)+3;
-          deal(u,tgt,{scale:'atk',mult:pairN(u,'skill',0)||1.5,tag:'skill',tough:20,element:el});
+          deal(u,tgt,{scale:'atk',mult:mKey(u,'skill',0)||1.5,tag:'skill',tough:20,element:el});
         }
-        adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:pairN(u,'skill',1)||0.75,tag:'skill',tough:10,element:el}); });
+        adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:mKey(u,'skill',1)||0.75,tag:'skill',tough:10,element:el}); });
         break;
       }
       case 'blade': {
         lossHp(u,0.1,true);
         if(u.hp<=1 && !u.marks.wuliang){ break; }
-        hitAll(u,pairN(u,'skill',0)||0.72,'skill',{element:el,scale:'maxHp'});
-        hitBounce(u,4,pairN(u,'skill',1)||0.24,'skill',el);
+        hitAll(u,mKey(u,'skill',0)||0.72,'skill',{element:el,scale:'maxHp'});
+        hitBounce(u,4,mKey(u,'skill',1)||0.24,'skill',el);
         aliveEnemies().forEach(e=>addBuffSame(e,{id:'shahuo',name:'煞火缠身',turns:2,mods:{defShred:0.1}}));
         break;
       }
       case 'tribbie': {
-        addBuffSame(u,{id:'shenqi',name:'神启',turns:3,mods:{resPen:pairN(u,'skill',0)||0.24}});
-        aliveAllies().forEach(a=>addBuffSame(a,{id:'trib_res',name:'神启·穿透',turns:3,mods:{resPen:pairN(u,'skill',0)||0.24}}));
+        addBuffSame(u,{id:'shenqi',name:'神启',turns:3,mods:{resPen:mKey(u,'skill',0)||0.24}});
+        aliveAllies().forEach(a=>addBuffSame(a,{id:'trib_res',name:'神启·穿透',turns:3,mods:{resPen:mKey(u,'skill',0)||0.24}}));
         break;
       }
       case 'cipher': {
@@ -611,11 +707,11 @@
         tgt.buffs.forEach(b=>{ if(b.id==='weak_body') b.turns=2; });
         E.addBuff(tgt,{id:'weak_body',name:'虚弱',turns:2,source:u.uid,mods:{dmgTaken:0.1},debuff:true});
         addBuffSame(u,{id:'cipher_atk',name:'诡盗',turns:2,mods:{atkPct:0.3}});
-        hitBlast(u,'skill',pairN(u,'skill',0)||2,pairN(u,'skill',1)||1,{target:tgt});
+        hitBlast(u,'skill',mKey(u,'skill',0)||2,mKey(u,'skill',1)||1,{target:tgt});
         break;
       }
       case 'aventurine': {
-        hitAll(u,pairN(u,'skill',0)||2.4,'skill',{element:el});
+        hitAll(u,mKey(u,'skill',0)||2.4,'skill',{element:el});
         gainXiaodian(u,4);
         u.marks.heat=(u.marks.heat||0)+4;
         if(u.marks.haohuo>0) hitAll(u,0.2,'joy',{element:el,tag:'joy'});
@@ -623,18 +719,13 @@
       }
       case 'mydei': {
         const hpLoss=u.hp*0.5; u.hp=Math.max(1,u.hp-hpLoss); onSelfLoseHp(u,hpLoss);
-        const m=pairN(u,'skill',0)||0.9;
-        deal(u,tgt,{scale:'maxHp',mult:m,tag:'skill',tough:20,element:el});
-        adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'maxHp',mult:0.5,tag:'skill',tough:10,element:el}); });
+        hitBlast(u,'skill',mKey(u,'skill',0)||0.9,mKey(u,'skill',1)||0.5,{target:tgt,scale:'maxHp',tough:20});
         break;
       }
       case 'castorice': {
         // 消耗我方全体30%当前生命
-        aliveAllies().forEach(a=>lossHp(a,0.3*0.5,true)); // 保守 15% 当前生命，避免自伤过快灭队
-        const m=pairN(u,'skill',0)||0.5;
-        const sc='maxHp';
-        deal(u,tgt,{scale:sc,mult:m,tag:'skill',tough:20,element:el});
-        adjAlive(tgt).forEach(e=>{ if(e!==tgt) deal(u,e,{scale:sc,mult:0.3,tag:'skill',tough:10,element:el}); });
+        aliveAllies().forEach(a=>lossHp(a,0.3,true));
+        hitBlast(u,'skill',mKey(u,'skill',0)||0.5,mKey(u,'skill',1)||0.3,{target:tgt,scale:'maxHp',tough:20});
         break;
       }
       case 'cyrene': {
@@ -644,7 +735,7 @@
       }
       case 'pearl': {
         gainHaohuo(u,15);
-        const m=pairN(u,'skill',0)||0.12;
+        const m=mKey(u,'skill',0)||0.12;
         aliveAllies().forEach(a=>heal(u,a,m,120,'def'));
         const low=aliveAllies().sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0];
         if(low) heal(u,low,m,120,'def');
@@ -653,7 +744,7 @@
       case 'evernight': {
         lossHp(u,0.1,true);
         const sp=summonSprite(u,'changye','长夜',{hp:u.maxHp*0.5,spd:160,atk:u.atk*1.1});
-        aliveAllies().forEach(a=>{ if(a.isMemosprite||a===u) addBuffSame(a,{id:'cd_up',name:'忆质',turns:2,mods:{cd:u.critDmg*(pairN(u,'skill',0)||0.12)}}); });
+        aliveAllies().forEach(a=>{ if(a.isMemosprite||a===u) addBuffSame(a,{id:'cd_up',name:'忆质',turns:2,mods:{cd:u.critDmg*(mKey(u,'skill',0)||0.12)}}); });
         u.marks.yizhi=(u.marks.yizhi||0)+(u.marks.darkMystery?14:2);
         if(u.marks.yizhi>=16){ const sp2=uSprite(u,'changye'); if(sp2) sp2.av=0; u.marks.yizhi=0; }
         break;
@@ -661,9 +752,16 @@
       case 'rin': {
         if(u.marks.gem>=15 || S().sp>=7){
           // 第二魔法实验：弹射+群攻
-          hitBounce(u,4,1.1,'skill',el); hitAll(u,0.9,'skill',{element:el});
-          u.marks.gem=Math.max(0,(u.marks.gem||0)-15);
-        } else deal(u,tgt,{scale:'atk',mult:pairN(u,'skill',0)||1.8,tag:'skill',tough:20,element:el});
+          const m=mKey(u,'eskill',0)||0.9;
+          hitAll(u,m,'eskill',{element:el});
+          if(S().sp>2){ const drop=S().sp-2; sSpendSp(drop); u.marks.gem=Math.min(40,(u.marks.gem||0)+drop*2); }
+          const bm=mKey(u,'eskill',1)||0.9;
+          for(let r=0;r<33&&u.marks.gem>=3;r++){
+            const es=aliveEnemies(); if(!es.length) break;
+            u.marks.gem-=3;
+            deal(u,rand(es),{scale:'atk',mult:bm,tag:'eskill',tough:0,element:el});
+          }
+        } else deal(u,tgt,{scale:'atk',mult:mKey(u,'skill',0)||1.8,tag:'skill',tough:20,element:el});
         break;
       }
       case 'robin': {
@@ -673,7 +771,7 @@
         break;
       }
       case 'aha': {
-        E.addBuff(ally,{id:'lingzhe',name:'「欢愉」令使',turns:99,noDec:true,mods:{joyPct:pairN(u,'skill',0)||0.2},source:u.uid});
+        E.addBuff(ally,{id:'lingzhe',name:'「欢愉」令使',turns:99,noDec:true,mods:{joyPct:mKey(u,'skill',0)||0.2},source:u.uid});
         hitAll(u,0.5,'skill',{element:el,tag:'joy'});
         u.marks.yuanli=(u.marks.yuanli||0)+1;
         u.energy=u.marks.yuanli||0;
@@ -687,11 +785,11 @@
       }
       case 'sw999': {
         gainXiaodian(u,5);
-        hitAll(u,1.6,'skill',{element:el});
+        hitAll(u,mKey(u,'skill',0)||1.6,'skill',{element:el});
         break;
       }
       case 'astra': {
-        const ap=u.atk*(pairN(u,'skill',0)||0.24)+150;
+        const ap=u.atk*(mKey(u,'skill',0)||0.24)+150;
         aliveAllies().forEach(a=>{
           a.marks.astraAtkFlat=(a.marks.astraAtkFlat||0)+ap;
           E.addBuff(a,{id:'astra_atk',name:'耀嘉音·攻击',turns:3,mods:{},onEnd:(u2)=>{ delete u2.marks.astraAtkFlat; E.recalc(u2); }});
@@ -706,8 +804,16 @@
     }
     if(hasE(u,4)) E.gainEnergy(u,5);
   }
-  function sGainSp(n){ const s=S(); s.sp=Math.min(s.spMax,s.sp+n); }
-  function sRefundSp(n){ const s=S(); s.sp=Math.min(s.spMax,s.sp+n); }
+  function sGainSp(n){
+    const s=S(); const before=s.sp;
+    if(B.gainSP) B.gainSP(n); else s.sp=Math.min(s.spMax,s.sp+n);
+    onSpChange(uOfSp(),Math.abs(s.sp-before));
+    // 花火 4 星魂 / Archer 行迹：获得战技点时的联动
+    if(s.sp>=4){ const ar=aliveAllies().find(a=>a.ch.id==='archer'&&a.alive); if(ar) addBuffSame(ar,{id:'archer_cd',name:'心眼·暴伤',turns:1,mods:{cd:1.2}}); }
+  }
+  function uOfSp(){ const s=S(); return (s.current&&s.current.side==='ally')?s.current:(aliveAllies()[0]||{ch:{id:''},marks:{}}); }
+  function sRefundSp(n){ sGainSp(n); }
+  function sSpendSp(n){ const s=S(); if(B.consumeSP) B.consumeSP(n); else s.sp=Math.max(0,s.sp-(n||1)); onSpChange(uOfSp(),-(n||1)); }
   function onSpChange(u,delta){
     const s=S();
     const rin=S().allies.find(a=>a.ch&&a.ch.id==='rin'&&a.alive);
@@ -765,48 +871,53 @@
         break;
       }
       case 'archer': {
-        deal(u,tgt,{scale:'atk',mult:pairN(u,'ult',0)||10,tag:'ult',tough:30,element:el});
+        deal(u,tgt,{scale:'atk',mult:mKey(u,'ult',0)||10,tag:'ult',tough:30,element:el});
         u.marks.charge=Math.min(4,(u.marks.charge||0)+2);
         break;
       }
       case 'ellen': {
-        hitAll(u,4,'ult',{element:el,tough:20});
-        aliveEnemies().forEach(e=>{ if(e.buffs.find(b=>b.id==='bite_mark')) deal(u,e,{scale:'atk',mult:2.4,tag:'ult',tough:0,element:el}); });
+        hitAll(u,mKey(u,'ult',0)||4,'ult',{element:el,tough:20});
+        aliveEnemies().forEach(e=>{ if((e.buffs||[]).find(b=>b.id==='bite_mark')) deal(u,e,{scale:'atk',mult:mKey(u,'ult',1)||2.4,tag:'ult',tough:0,element:el}); });
         break;
       }
       case 'theherta': {
         // 解读层数优先转移给最高稀有度
         let maxSt=1; aliveEnemies().forEach(e=>{ const b=e.buffs.find(x=>x.id==='jiedu'); if(b) maxSt=Math.max(maxSt,b.stacks||1); });
         aliveEnemies().forEach(e=>E.addBuff(e,{id:'jiedu',name:'解读',turns:99,mods:{},source:u.uid}) && (e.buffs.find(x=>x.id==='jiedu').stacks=maxSt));
-        hitAll(u,2,'ult',{element:el});
-        addBuffSame(u,{id:'herta_atk',name:'大黑塔',turns:3,mods:{atkPct:0.8}});
-        u.av=0; u.marks.inspire=(u.marks.inspire||0)+1; u.marks.ebasicReady=true;
+        hitAll(u,mKey(u,'ult',0)||2,'ult',{element:el});
+        addBuffSame(u,{id:'herta_atk',name:'大黑塔',turns:3,mods:{atkPct:mKey(u,'ult',1)||0.8}});
+        u.av=0; u.marks.inspire=Math.min(4,(u.marks.inspire||0)+1); u.marks.ebasicReady=true;
         break;
       }
       case 'danhengpt': {
-        hitAll(u,pairN(u,'ult',0)||3,'ult',{element:el});
-        const p=pairN(u,'ult',1)||0.2, f=400;
+        hitAll(u,mKey(u,'ult',0)||3,'ult',{element:el});
+        const p=mKey(u,'ult',1)||0.2, f=400;
         const sh=u.atk*p+f;
-        aliveAllies().forEach(a=>{ a.shield=Math.min(a.shield+sh,a.shield+sh); a.shield=Math.min(a.shield+sh, u.atk*p*3+f*3); a.shieldTurns=Math.max(a.shieldTurns||0,3); });
-        // 修正叠加逻辑：直接累加到合理上限
-        aliveAllies().forEach(a=>{ if(a.marks._dhpBase==null) a.marks._dhpBase=a.shield; });
+        aliveAllies().forEach(a=>{ a.shield=Math.min(sh*3,a.shield+Math.round(sh*(1+(u.shieldBonus||0)))); a.shieldTurns=Math.max(a.shieldTurns||0,3); });
         const sp=uSprite(u,'longling'); if(sp){ sp.marks.enhanced=true; sp.av=0; }
         break;
       }
       case 'dahlia': {
-        aliveEnemies().forEach(e=>{ addBuffSame(e,{id:'baixie',name:'败谢',turns:4,mods:{defShred:0.18,dmgTaken:0.08}}); });
-        hitAll(u,pairN(u,'ult',0)||3,'ult',{element:el});
+        aliveEnemies().forEach(e=>{ addBuffSame(e,{id:'baixie',name:'败谢',turns:4,mods:{defShred:mKey(u,'ult',1)||0.18,dmgTaken:0.08}}); });
+        hitShare(u,mKey(u,'ult',0)||3,'ult',{element:el});
         break;
       }
       case 'evanescia': {
-        hitAll(u,1.6,'ult',{element:el}); hitBounce(u,5,1.2,'ult',el);
-        if(u.marks.haohuo>0) hitAll(u,0.2,'joy',{element:el,tag:'joy'});
+        hitAll(u,mKey(u,'ult',0)||1.6,'ult',{element:el}); hitBounce(u,5,mKey(u,'ult',1)||1.2,'ult',el);
+        if(u.marks.haohuo>0) hitAll(u,mKey(u,'ult',2)||0.2,'joy',{element:el,tag:'joy'});
         break;
       }
       case 'ashveil': {
         tgt.marks.bait=true;
-        deal(u,tgt,{scale:'atk',mult:4,tag:'ult',tough:20,element:el});
-        deal(u,tgt,{scale:'atk',mult:2,tag:'followUp',tough:10,element:el});
+        deal(u,tgt,{scale:'atk',mult:mKey(u,'ult',0)||4,tag:'ult',tough:20,element:el});
+        let greedy=u.marks.greedy||0;
+        let guard=0;
+        while(greedy>=4&&guard++<20){
+          greedy-=4;
+          deal(u,tgt,{scale:'atk',mult:mKey(u,'ult',1)||2,tag:'followUp',tough:10,element:el});
+          if(!tgt.alive){ tgt=aliveEnemies()[0]; if(!tgt) break; }
+        }
+        u.marks.greedy=greedy;
         u.marks.charge=(u.marks.charge||0)+3;
         break;
       }
@@ -819,7 +930,7 @@
       }
       case 'hysilens': {
         u.marks.hysField=99;
-        aliveEnemies().forEach(e=>{ addBuffSame(e,{id:'hys_def',name:'结界减防',turns:99,noDec:true,mods:{defShred:0.25}}); deal(u,e,{scale:'atk',mult:2,tag:'ult',tough:20,element:el}); });
+        aliveEnemies().forEach(e=>{ addBuffSame(e,{id:'hys_def',name:'结界减防',turns:99,noDec:true,mods:{defShred:mKey(u,'ult',1)||0.25}}); deal(u,e,{scale:'atk',mult:mKey(u,'ult',2)||2,tag:'ult',tough:20,element:el}); });
         break;
       }
       case 'sparxie': {
@@ -829,23 +940,21 @@
         break;
       }
       case 'himekonova': {
-        // 拓星者：单体最多762% + 群体252%
-        const maxT=aliveEnemies().sort((a,b)=>b.hp-a.hp)[0]||tgt;
-        deal(u,maxT,{scale:'atk',mult:pairN(u,'ult',0)||9.5,tag:'ult',tough:40,element:el});
-        aliveEnemies().forEach(e=>{ if(e!==maxT) deal(u,e,{scale:'atk',mult:pairN(u,'ult',1)||3.15,tag:'ult',tough:20,element:el}); });
-        hitBounce(u,4,1.0,'ult',el);
+        // 6 次超频粒子光束 + 最后一击 3 次弹射
+        for(let i=0;i<6;i++){ const es=aliveEnemies(); if(!es.length) break; deal(u,rand(es),{scale:'atk',mult:mKey(u,'ult',0)||1.27,tag:'ult',tough:10,element:el}); }
+        hitBounce(u,3,mKey(u,'ult',1)||0.8,'ult',el);
         u.marks.flagTurns=3;
         break;
       }
       case 'gilgamesh': {
-        hitAll(u,pairN(u,'ult',0)||5,'ult',{element:el});
-        hitBounce(u,10,pairN(u,'ult',1)||1.25,'ult',el);
+        hitAll(u,mKey(u,'ult',0)||4,'ult',{element:el});
+        hitBounce(u,10,mKey(u,'ult',1)||1,'ult',el);
         break;
       }
       case 'tbrem': {
         const sp=summonSprite(u,'mimi','迷迷',{hp:u.maxHp*0.6,spd:130,atk:u.atk*1.2});
         u.marks.mimiCharge=Math.min(100,(u.marks.mimiCharge||0)+40);
-        hitAll(u,pairN(u,'ult',0)||3,'ult',{element:el});
+        hitAll(u,mKey(u,'ult',0)||3,'ult',{element:el});
         // 迷迷给主C拉条
         const dps=aliveAllies().filter(a=>a!==u&&!a.isMemosprite).sort((a,b)=>b.atk-a.atk)[0];
         if(dps){ dps.av=0; if(u.marks.mimiCharge>=100){ dps.extra=(dps.extra||0)+1; u.marks.mimiCharge=0; } }
@@ -853,14 +962,14 @@
       }
       case 'cerydra': {
         u.marks.charge=Math.min(8,(u.marks.charge||0)+2);
-        hitAll(u,2.4,'ult',{element:el});
+        hitAll(u,mKey(u,'ult',0)||2.4,'ult',{element:el});
         const target=aliveAllies().find(a=>a.uid===u.marks.jungongUid)||aliveAllies().find(a=>a!==u&&!a.isMemosprite);
         if(target){ u.marks.jungongUid=target.uid; applyJungong(u,target); }
         break;
       }
       case 'tbela': {
         gainXiaodian(u,5);
-        addBuffSame(ally,{id:'tbela_cd',name:'欢愉赐福',turns:3,mods:{cd:pairN(u,'ult',0)||0.5}});
+        addBuffSame(ally,{id:'tbela_cd',name:'欢愉赐福',turns:3,mods:{cd:mKey(u,'ult',0)||0.5}});
         cleanDebuffs(ally);
         if(ally.ch.path==='欢愉'||u.marks.haohuo>0){ gainHaohuo(ally,10); ally.av=0; }
         else { advancePct(ally,0.5); }
@@ -868,12 +977,12 @@
       }
       case 'anaxa': {
         const ALL=['physical','fire','ice','lightning','wind','quantum','imaginary'];
-        aliveEnemies().forEach(e=>{ ALL.forEach(el2=>addWeak(e,el2)); E.addBuff(e,{id:'shenghua',name:'升华',turns:1,mods:{},control:true,source:u.uid}); deal(u,e,{scale:'atk',mult:1.6,tag:'ult',tough:20,element:el}); });
+        aliveEnemies().forEach(e=>{ ALL.forEach(el2=>addWeak(e,el2)); E.addBuff(e,{id:'shenghua',name:'升华',turns:1,mods:{},control:true,source:u.uid}); deal(u,e,{scale:'atk',mult:mKey(u,'ult',0)||1.6,tag:'ult',tough:20,element:el}); });
         break;
       }
       case 'saber': {
-        hitAll(u,2.8,'ult',{element:el,tough:30});
-        hitBounce(u,10,1.1,'ult',el);
+        hitAll(u,mKey(u,'ult',0)||2.8,'ult',{element:el,tough:30});
+        hitBounce(u,10,mKey(u,'ult',1)||1.1,'ult',el);
         u.marks.goldKing=true;
         break;
       }
@@ -886,32 +995,31 @@
       }
       case 'tribbie': {
         u.marks.tribbieField=3;
-        aliveEnemies().forEach(e=>addBuffSame(e,{id:'trib_vuln',name:'缇宝结界',turns:99,noDec:true,mods:{dmgTaken:0.3}}));
-        hitAll(u,0.3,'ult',{element:el,scale:'maxHp'});
+        aliveEnemies().forEach(e=>addBuffSame(e,{id:'trib_vuln',name:'缇宝结界',turns:99,noDec:true,mods:{dmgTaken:mKey(u,'ult',0)||0.3}}));
+        hitAll(u,mKey(u,'ult',0)||0.3,'ult',{element:el,scale:'maxHp'});
         S().allies.forEach(a=>a.marks.tribUltUsed=false);
         break;
       }
       case 'cipher': {
         u.marks.laoguzhu=tgt.uid;
-        deal(u,tgt,{scale:'atk',mult:1.2,tag:'ult',tough:20,element:el});
-        const rec=Math.min(u.marks.record||0, u.atk*8);
+        hitBlast(u,'ult',mKey(u,'ult',0)||1.2,mKey(u,'ult',1)||0.4,{target:tgt,tough:20});
+        const rec=Math.min(u.marks.record||0,u.atk*8);
         pureExtra(u,tgt,rec*0.25,'记录真伤','quantum');
-        adjAlive(tgt).forEach(e=>{ deal(u,e,{scale:'atk',mult:0.4,tag:'ult',tough:10,element:el}); });
         u.marks.record=(u.marks.record||0)*0.5;
         break;
       }
       case 'aventurine': {
-        hitAll(u,pairN(u,'ult',0)||4,'ult',{element:el});
+        hitAll(u,mKey(u,'ult',0)||4,'ult',{element:el});
         gainXiaodian(u,6);
         u.marks.heat=Math.min(30,(u.marks.heat||0)+8);
         addBuffSame(u,{id:'av_spd',name:'戏浪',turns:4,mods:{spdPct:0.3}});
         break;
       }
       case 'mydei': {
-        heal(u,u,0.2,0,'maxHp');
+        heal(u,u,mKey(u,'ult',0)||0.2,0,'maxHp');
         u.marks.mydeiCharge=Math.min(200,(u.marks.mydeiCharge||0)+20);
-        hitBlast(u,'ult',pairN(u,'ult',0)||1.6,pairN(u,'ult',1)||1.0,{target:tgt});
-        adjAlive(tgt).forEach(e=>E.addBuff(e,{id:'taunt',name:'嘲讽',turns:2,mods:{},source:u.uid}));
+        hitBlast(u,'ult',mKey(u,'ult',1)||1.6,mKey(u,'ult',2)||1.0,{target:tgt,scale:'maxHp',tough:20});
+        adjAlive(tgt).concat([tgt]).forEach(e=>{ if(e.alive) E.addBuff(e,{id:'taunt',name:'嘲讽',turns:2,mods:{},source:u.uid}); });
         u.marks.nextShenshi=true;
         checkMydei(u);
         break;
@@ -946,17 +1054,17 @@
       }
       case 'evernight': {
         const sp=summonSprite(u,'changye','长夜',{hp:u.maxHp*0.5,spd:160,atk:u.atk*1.1});
-        hitAll(u,2,'ult',{element:el,scale:'maxHp'});
+        hitAll(u,mKey(u,'ult',0)||2,'ult',{element:el,scale:'maxHp'});
         u.marks.darkMystery=true;
         aliveEnemies().forEach(e=>addBuffSame(e,{id:'dark_vuln',name:'至暗',turns:99,noDec:true,mods:{dmgTaken:0.3}}));
         addBuffSame(u,{id:'dark_self',name:'至暗之谜',turns:99,noDec:true,mods:{dmgAll:0.6,cr:0.5}});
         break;
       }
       case 'rin': {
-        deal(u,tgt,{scale:'atk',mult:pairN(u,'ult',0)||6,tag:'ult',tough:30,element:el});
-        aliveEnemies().forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:pairN(u,'ult',1)||2,tag:'ult',tough:10,element:el}); });
+        deal(u,tgt,{scale:'atk',mult:mKey(u,'ult',0)||6,tag:'ult',tough:30,element:el});
+        aliveEnemies().forEach(e=>{ if(e!==tgt) deal(u,e,{scale:'atk',mult:mKey(u,'ult',1)||2,tag:'ult',tough:10,element:el}); });
         sGainSp(1);
-        aliveEnemies().forEach(e=>addBuffSame(e,{id:'rin_vuln',name:'凛易伤',turns:3,mods:{dmgTaken:0.2}}));
+        aliveEnemies().forEach(e=>addBuffSame(e,{id:'rin_vuln',name:'凛易伤',turns:3,mods:{dmgTaken:mKey(u,'ult',2)||0.2}}));
         break;
       }
       case 'robin': {
@@ -990,7 +1098,7 @@
       }
       case 'astra': {
         u.marks.astraField=4;
-        hitAll(u,pairN(u,'ult',0)||3.2,'ult',{element:el});
+        hitAll(u,mKey(u,'ult',0)||3.2,'ult',{element:el});
         aliveEnemies().forEach(e=>addBuffSame(e,{id:'astra_vuln',name:'结界易伤',turns:99,noDec:true,mods:{dmgTaken:0.32}}));
         break;
       }
@@ -1009,11 +1117,12 @@
     let n=0;
     while(u.alive && n<8 && aliveEnemies().length){
       n++;
+      u.marks.khaExtraLeft=Math.max(1,u.marks.khaExtraLeft||1);
       basicLogic(u,aliveEnemies()[0],true);
       E.recalc(u);
     }
     // 最后一击
-    hitAll(u,pairN(u,'ult',0)||9.6,'ult',{element:'physical',tough:30});
+    hitShare(u,pairN(u,'ult',0)||9.6,'ult',{element:'physical',tough:30});
     u.marks.khaslana=false;
     u.marks.awayOthers=false;
     aliveAllies().forEach(a=>{ delete a.marks.away; a.av=Math.min(a.av, 40); });
@@ -1593,6 +1702,11 @@
     aliveAllies().forEach(u=>{
       if(u.lc && u.lc.name==='花花世界迷人眼'){ s.spMax+=Math.min(3,joyCnt); }
     });
+    // Archer / 远坂凛 行迹：战技点上限额外+2；Archer 进战获得1点充能
+    if(aliveAllies().some(a=>a.ch.id==='archer')) s.spMax+=2;
+    if(aliveAllies().some(a=>a.ch.id==='rin')) s.spMax+=2;
+    s.sp=Math.min(s.spMax,s.sp);
+    aliveAllies().forEach(u=>{ if(u.ch.id==='archer') u.marks.charge=Math.min(4,(u.marks.charge||0)+1); });
     // 光锥波次回能 onWaveStart
     aliveAllies().forEach(u=>lcHooksFire('onWaveStart',u,{}));
     s.avInitDone=true;

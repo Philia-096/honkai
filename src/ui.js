@@ -577,7 +577,8 @@ function waitChoice(u){
 }
 function tryInsertUlt(c){
   if(!c||!c.alive||!canUseUltNow(c)||!S||S.phase!=='battle') return;
-  const side=(TARGET[c.ch.id]||{}).ult;
+  const map=Object.assign({},TARGET[c.ch.id]||{},(B.targetMapNew||{})[c.ch.id]||{});
+  const side=map.ult;
   if(side==='enemy'){
     const list=B.enemyTargets();
     if(!list.length) return;
@@ -613,7 +614,8 @@ function requestAction(type){
   if(!u||u.side!=='ally'||!u.alive||!choiceResolver||S.phase!=='battle') return;
   if(type==='skill'&&!canUseSkillNow(u)){ toast('战技点不足'); return; }
   if(type==='ult'&&!canUseUltNow(u)){ toast('终结技尚未就绪'); return; }
-  const side=(TARGET[u.ch.id]||{})[type];
+  const map=Object.assign({},TARGET[u.ch.id]||{},(B.targetMapNew||{})[u.ch.id]||{});
+  const side=map[type];
   if(!side||side==='self'){ submitChoice(u,type,null,u.uid); return; }
   if(choiceUi&&choiceUi.type===type&&choiceUi.side===side){ choiceUi=null; renderAll(); return; }
   choiceUi={type,side};
